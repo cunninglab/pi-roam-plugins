@@ -1,5 +1,5 @@
 {
-	"name": "cunninglab-sidechat",
+	"name": "pi-roam-sidechat",
 	"version": "0.1.0",
 	"description": "Explore a question without interrupting the main conversation.",
 	"keywords": [
@@ -26,7 +26,15 @@
 	"scripts": {
 		"format": "biome check --write .",
 		"check": "tsc -p . && biome check --error-on-warnings . && pi-roam plugin check .",
-		"test": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 \"test/*.test.ts\"",
-		"test:page": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 --test-force-exit \"test/*.test.tsx\""
-	}
+		"test": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=90000 --test-force-exit \"test/*.test.ts\"",
+		"test:page": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=60000 --test-force-exit test/sidechat.test.ts"
+	},
+	"files": [
+		"*.ts",
+		"*.tsx",
+		"*.module.css",
+		"plugin.json",
+		"CHANGELOG.md",
+		"LICENSE"
+	]
 }

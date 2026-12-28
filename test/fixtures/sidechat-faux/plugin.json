@@ -1,0 +1,7 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "cunninglab.sidechat-test-provider",
+	"version": "0.0.0",
+	"title": "Sidechat test provider",
+	"description": "Answers synthetic prompts without network access."
+}

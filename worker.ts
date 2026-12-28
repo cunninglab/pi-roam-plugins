@@ -1,2 +1,205 @@
-import { defineFacet } from "@earendil-works/pi-roam/v1";
-export default defineFacet(() => {});
+import { randomUUID } from "node:crypto";
+import {
+	BACKGROUND_CONTEXT,
+	type Context,
+	checkValue,
+	constant,
+	defineFacet,
+	deny,
+	invalid,
+	until,
+	withAbortSignal,
+} from "@earendil-works/pi-roam/v1";
+import { conversationId, INPUT_ENTRY, inputAuthor, ModelChoice, saidParts } from "@earendil-works/pi-roam/v1/harness";
+import {
+	AssistantEntry,
+	admitBySessionAccess,
+	type Conversation,
+	type Cursor,
+	defineExtension,
+	defineTask,
+	type EntryRecord,
+	type TaskRuntime,
+} from "@earendil-works/pi-roam/v1/worker";
+import { HarnessPlugins, SessionHarness, SessionSettings } from "@earendil-works/pi-roam/v1/worker/harness";
+import { type Reply, Sidechat, SOURCE_LIMIT, type Source } from "./contract.ts";
+import { infer } from "./inference.ts";
+import { sidechatPlugin } from "./plugin.ts";
+
+type Phase = { phase: "infer" };
+type Job = (runtime: TaskRuntime<string, Phase, null, object>, context: Context) => Promise<void>;
+const isModelChoice = (value: unknown): value is ModelChoice => checkValue(ModelChoice, value) === undefined;
+const admit = admitBySessionAccess(Sidechat);
+
+export default defineFacet((host, facet) => {
+	const pending = new Map<string, Job>();
+	const task = defineTask<string, Phase, null>({
+		name: sidechatPlugin.id("inference"),
+		version: 1,
+		initial: () => ({ phase: "infer" }),
+		phases: {
+			infer: async ({ input }, runtime, context) => {
+				const run = pending.get(input);
+				pending.delete(input);
+				await run?.(runtime, context);
+				await runtime.commit(
+					() => ({ status: "terminal", outcome: { status: "completed", result: null } }),
+					context,
+				);
+			},
+		},
+		abort: ({ input }, runtime, context) => {
+			pending.delete(input);
+			return runtime.commit(() => ({ status: "terminal", outcome: { status: "aborted" } }), context);
+		},
+	});
+	facet.contribute(HarnessPlugins, [defineExtension({ name: sidechatPlugin.id("inference"), tasks: [task] })]);
+
+	host.serve(
+		Sidechat,
+		({ conversation }, _principal, _admitted, self) => {
+			const harness = self.registry(SessionHarness);
+			const settings = self.registry(SessionSettings);
+			const reply = self.writable<Reply>({ status: "idle", text: "" });
+			const shown = self.derive([reply], ([value]) => value);
+			const id = conversationId(conversation);
+			let active: AbortController | undefined;
+			let disposed = false;
+			self.open(
+				async () => null,
+				() => {
+					disposed = true;
+					active?.abort();
+				},
+			);
+			const open = async (context: Context) => {
+				const value = await until(harness, (value) => value !== undefined, context);
+				if (!value || value.closing) throw invalid("args", "Sidechat is unavailable");
+				const found = await value.durable.conversation(id, context);
+				if (!found) throw invalid("args", "No such conversation");
+				return { open: value, found };
+			};
+			const currentModel = async (
+				readAgent: () => ReturnType<Conversation["agent"]>,
+			): Promise<ModelChoice | null> => {
+				const agent = await readAgent();
+				const value = settings.value;
+				if (!value?.known || value.ended) return null;
+				const own = value.conversations.get(conversation);
+				if (own?.archived) return null;
+				const choice =
+					own?.model ??
+					(agent.model
+						? { provider: agent.model.provider, model: agent.model.modelId, thinking: agent.thinkingLevel }
+						: conversation === value.main
+							? value.model
+							: null);
+				return isModelChoice(choice) ? choice : null;
+			};
+
+			return {
+				reply: () => shown,
+				snapshot: async (_args, context) => {
+					const { found } = await open(context);
+					return { entries: await sources(found, context), model: await currentModel(() => found.agent(context)) };
+				},
+				ask: async (ask, context): Promise<Reply> => {
+					if (active) return { status: "failed", text: "" };
+					const controller = new AbortController();
+					active = controller;
+					const asking = withAbortSignal(
+						AbortSignal.any([controller.signal, AbortSignal.timeout(180000)]),
+						context,
+					);
+					const key = randomUUID();
+					let settled: Reply = { status: "failed", text: "" };
+					try {
+						reply.set({ status: "streaming", text: "" });
+						const { open: opened, found } = await open(asking);
+						pending.set(key, async (runtime, taskContext) => {
+							const running = withAbortSignal(asking.abortSignal ?? controller.signal, taskContext);
+							settled = await infer({
+								ask,
+								models: runtime.models,
+								currentModel: (ctx) => currentModel(() => found.agent(ctx)),
+								context: running,
+								progress: (value) => reply.set(value),
+							});
+						});
+						const job = await opened.durable.commit(
+							(tx) =>
+								tx.createTask(task, key, {
+									ownership: { kind: "conversation" },
+									conversationId: id,
+									background: true,
+									abandonOnRestart: true,
+									trace: "root",
+								}),
+							asking,
+						);
+						const receipt = await opened.durable.waitForTask(job, BACKGROUND_CONTEXT);
+						if (receipt.state.outcome.status !== "completed")
+							settled = { status: "failed", text: reply.value.text };
+					} catch {
+						settled = { status: "failed", text: reply.value.text };
+					} finally {
+						pending.delete(key);
+						active = undefined;
+					}
+					if (asking.abortSignal?.aborted)
+						settled = { status: controller.signal.aborted ? "stopped" : "failed", text: reply.value.text };
+					if (!disposed) {
+						try {
+							reply.set(settled);
+						} catch {
+							/* The remote was sealed before its close ran. */
+						}
+					}
+					return settled;
+				},
+				stop: async () => {
+					active?.abort();
+					return null;
+				},
+			};
+		},
+		{
+			admit: (params, principal, self) =>
+				principal.kind === "person" ? admit(params, principal, self) : constant(deny("Sidechat is for people")),
+			untraced: true,
+		},
+	);
+});
+
+function sourceOf(entry: EntryRecord): Source | undefined {
+	const person = entry.kind === INPUT_ENTRY && inputAuthor(entry)?.kind === "person";
+	if (!person && !AssistantEntry.is(entry)) return undefined;
+	const role = person ? "user" : "assistant";
+	const parts = (entry.model ?? []).flatMap((message) => {
+		if (message.role === "user" && person)
+			return saidParts(typeof message.content === "string" ? [] : message.content, entry);
+		if (message.role === "assistant" && !person) return message.content.filter((part) => part.type === "text");
+		return [];
+	});
+	const text = parts
+		.flatMap((part) => (part.type === "text" ? [part.text] : []))
+		.join("\n")
+		.slice(0, SOURCE_LIMIT);
+	return text.trim() ? { index: entry.id, role, text } : undefined;
+}
+
+async function sources(conversation: Conversation, context: Context): Promise<Source[]> {
+	const entries: Source[] = [];
+	let cursor: Cursor | undefined;
+	for (let batch = 0; batch < 4; batch++) {
+		const page = await conversation.entries({ order: "descending" }, 48, cursor, context);
+		for (const entry of page.items) {
+			const source = sourceOf(entry);
+			if (source) entries.push(source);
+			if (entries.length === 24) return entries.reverse();
+		}
+		cursor = page.next;
+		if (cursor === undefined) break;
+	}
+	return entries.reverse();
+}
