@@ -1,0 +1,7 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "cunninglab.sidechat",
+	"version": "0.1.0",
+	"title": "Sidechat",
+	"description": "Explore a question without interrupting the main conversation."
+}
