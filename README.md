@@ -1,3 +1,55 @@
 # Sidechat
 
-Explore a question beside a Pi Roam conversation.
+Ask a question while your main agent keeps working. For example, select a migration plan and ask “Which step loses writes if it fails?” Branch from the answer to compare two fixes. Insert only the sentence you want in your main draft.
+
+在主任务运行时，选中一段对话，点 **btw** 或按 **Alt+/**。先检查来源，再提问。可以从某条回复另开分支，也可以只把选中的一句插回主草稿。不会自动发送。刷新页面会清空旁支，请先复制需要保留的内容。
+
+This is a third-party plugin for the **Coding app** in Pi Roam, not a Pi terminal extension. Tested with Pi Roam 1.12.0, Node 26.15.1 and Chromium on Linux. You need permission to send in the session and a configured model.
+
+## Install a release archive · 安装
+
+Use a trusted copy of `pi-roam-sidechat-0.1.0.tgz`. Plugins run code on your Pi. Review the source and compare the archive with the publisher’s checksum before installing. No npm listing is required.
+
+在运行 Pi Roam 的机器上，从压缩包所在目录执行以下命令。安装后请保留解压目录。请勿在此目录运行 `npm install`。如有多个 Pi，请为安装和卸载命令指定同一个 `--pi <name>`。
+
+```sh
+dir="$HOME/pi-roam-addons/sidechat-0.1.0"
+mkdir -p "$HOME/pi-roam-addons"
+mkdir "$dir" &&
+  tar -xzf pi-roam-sidechat-0.1.0.tgz --strip-components=1 -C "$dir" &&
+  pi-roam plugin check "$dir" &&
+  pi-roam plugin install "$dir"
+```
+
+Run this on the machine hosting a running Pi. Confirm the folder when prompted. Keep that directory in place. For a named Pi, append `--pi <name>` to install, list and remove. Confirm that `pi-roam plugin list` shows `cunninglab.sidechat` as **on**. Open a session in Coding and look for **btw** beside Send.
+
+**Remove:** `pi-roam plugin remove "$HOME/pi-roam-addons/sidechat-0.1.0"`. To upgrade, copy any replies you need, remove the old source, then install the new archive in a separate versioned folder. To roll back, remove the new source and install the previous folder again. Removing a plugin does not delete Roam's task records or provider logs.
+
+## Ask and bring back an answer
+
+1. Click **btw** or press **Alt+/**. Select text in the main transcript first to start a thread about that selection. Check **Source** to see what will go to the model. Before asking, you can choose one message, refresh from main, or choose **No source**.
+2. Press **Enter** to ask, **Shift+Enter** for a new line. **Stop** affects that answer only. With a completed answer the source stays fixed. Use **+** for fresh context. If you changed the main model, choose **Source → Refresh model**. Review the new model before asking again. **Branch here** copies the thread up to that reply, not the later turns.
+3. **Insert reply** uses the full Markdown. Highlight part of a rendered answer for **Insert selection**. These use the main composer’s insertion behavior. Check the draft before you send. **Escape** returns to chat. If the composer is unavailable, copy instead.
+
+## What leaves the page · 数据范围
+
+Opening the pane requests a snapshot from your session worker, not a model answer. The worker looks through at most 192 recent records for up to 24 committed human and assistant texts. It skips tool records, reasoning, attachment data and expanded mentions. The default uses up to six recent texts. Explicit selections use the highlighted transcript text instead, so inspect the preview for sensitive information.
+
+On **Ask**, the worker sends the frozen source (up to 12,000 characters), question (6,000) and up to eight previous exchanges (first 1,200 characters per question and 2,400 per answer) to the session’s configured provider. Limits count UTF-16 units. Replies are capped at 4,096 output tokens or 24,000 characters. Sidechat supplies no tools. It does not read the unsent main draft. Each request can cost money, even if you stop it. Provider retention and host logging policies still apply.
+
+Sidechat keeps drafts and history in page memory, not a separate saved conversation. The download button saves the current thread, including its source and draft, to a local text file. Delete a thread to discard its in-page copy. Other branches keep their own copies. Reloading the page clears them all. Closing or remounting the pane may interrupt an active reply. The worker uses a background task with a random identifier, not question or answer text, as its durable input. It does not resume that request after a restart. Text you insert into the main draft follows Roam’s usual draft and conversation rules.
+
+点击提问后，来源、问题和最近最多八轮旁支问答会发给当前会话的模型提供商，可能产生费用。旁支没有工具，不读取主草稿。选区也可能包含敏感信息，请先检查。服务商和宿主各自的日志与留存策略仍然适用。
+
+## Build and test from source
+
+Use a separate checkout with npm, `tar` and Chromium (`CHROMIUM_BIN` if needed). The npm package ships TypeScript source. Roam supplies the runtime dependencies. Loading a development checkout with its own SDK under `node_modules` can fail Roam’s plugin boundary check. Install the unpacked artifact instead.
+
+```sh
+npm ci --ignore-scripts
+npm run check
+npm test
+npm pack --ignore-scripts
+```
+
+Tests pack the plugin, unpack it outside the checkout and run an isolated Roam worker and a Chromium session with synthetic providers. No model account is needed. `SIDECHAT_SHOTS=./shots npm run test:page` saves screenshots. `SIDECHAT_TIMING=1 npm run test:page` measures from shortcut keydown to the first animation-frame callback with a focused, visible input. This does not measure model latency or paint completion.
