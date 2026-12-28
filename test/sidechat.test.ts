@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { CodingApp, Project } from "@earendil-works/pi-roam/v1/coding";
 import { makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
@@ -105,6 +106,27 @@ it("keeps the main draft and inserts only on request in the Coding app", async (
 		await b.click(`${panel} [aria-label="Branch from this reply"]`);
 		assert.equal(await b.evaluate(`document.querySelectorAll('${insert}').length`), 1, "branch excludes later turns");
 		await b.type(question, "Is there a cheaper approach?");
+		await b.click(`${panel} [aria-label="Thread source"]`);
+		const frozen = await text(preview);
+		await b.click(`${panel} [aria-label="Refresh model"]`);
+		await b.wait(`document.querySelector('${panel} [aria-label="Ask"]:not(:disabled)')`);
+		assert.equal(await text(preview), frozen);
+		await b.click(`${panel} [aria-label="Thread source"]`);
+		assert.match(await text(panel), /Cleared on reload/);
+		await b.callBrowser("Browser.setDownloadBehavior", {
+			browserContextId: b.context,
+			behavior: "allow",
+			downloadPath: folder,
+		});
+		await b.click(`${panel} [aria-label^="Download thread"]`);
+		let exported = "";
+		for (let attempt = 0; attempt < 50 && !exported; attempt++) {
+			await delay(50);
+			exported = await readFile(join(folder, "sidechat.txt"), "utf8").catch(() => "");
+		}
+		assert.match(exported, /cheaper approach/);
+		assert.match(exported, /Replay writes/);
+		assert.doesNotMatch(exported, /Keep this draft|What do we verify/);
 		await capture("branch");
 		await b.click(`${panel} [aria-label="Delete thread"]`);
 		await b.click(`${panel} [aria-label="Confirm delete thread"]`);
@@ -146,10 +168,28 @@ it("keeps the main draft and inserts only on request in the Coding app", async (
 		await b.click(`${panel} [role="tab"]`);
 		assert.equal(await b.evaluate(`document.querySelectorAll('${insert}').length`), 2, "phone preserves history");
 		await capture("narrow");
+		await b.click(insert);
+		await b.wait(
+			`document.querySelector('${field}').getBoundingClientRect().width>0 && document.querySelector('${field}').innerText.includes('cutover')`,
+		);
+		assert.match(await text(field), /Keep this draft/);
+		await b.click("[data-btw]");
 		await b.size(DESKTOP);
 		await b.wait(`document.querySelector('${insert}')`);
 		await b.click(`${panel} [role="tab"]:nth-child(2)`);
 		assert.equal(await b.evaluate(`document.querySelector('${question}').value`), "A second draft");
+		await b.call("Page.addScriptToEvaluateOnNewDocument", {
+			source: `Object.defineProperty(navigator,'languages',{value:['zh-CN']})`,
+		});
+		await b.call("Page.reload");
+		await b.wait(`document.documentElement.lang.startsWith('zh')&&document.querySelector('[data-btw]')`);
+		await b.click("[data-btw]");
+		await b.wait(`document.querySelector('${panel} textarea[aria-label="在分支中提问"]')`);
+		assert.equal(await b.evaluate(`document.querySelectorAll('${panel} [role="tab"]').length`), 1);
+		assert.equal(await b.evaluate(`document.querySelector('${question}').value`), "");
+		await b.type(question, "如何回滚？");
+		await b.wait(`document.querySelector('${panel} [aria-label="提问"]:not(:disabled)')`);
+		await capture("chinese");
 		assert.deepEqual(b.errors, []);
 		assert.deepEqual(server.errors, []);
 		if (elapsed !== undefined) t.diagnostic(`Alt+/ to focused frame: ${elapsed.toFixed(1)} ms`);

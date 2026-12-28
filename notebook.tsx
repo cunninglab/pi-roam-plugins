@@ -15,21 +15,21 @@ function blank(text = ""): Branch {
 	return {
 		id: uuidv7(),
 		source: text,
-		label: text ? "Selection" : "",
+		label: text ? "selection" : null,
 		draft: "",
 		turns: [],
 		run: { kind: "ready" },
 		snapshot: "loading",
 	};
 }
-function recent(snapshot: Snapshot) {
+function recent(snapshot: Snapshot): Pick<Thread, "source" | "label"> {
 	const parts: string[] = [];
 	for (const entry of snapshot.entries.slice(-6).reverse()) {
 		const part = `${entry.role === "user" ? "User" : "Assistant"}: ${entry.text}`;
 		if (parts.length && [part, ...parts].join("\n\n").length > SOURCE_LIMIT) break;
 		parts.unshift(part.slice(0, SOURCE_LIMIT));
 	}
-	return { source: parts.join("\n\n"), label: parts.length ? `Recent · ${parts.length}` : "No context" };
+	return { source: parts.join("\n\n"), label: parts.length ? { recent: parts.length } : "none" };
 }
 function finish(thread: Branch, reply: Reply): Branch {
 	if (thread.run.kind !== "asking") return thread;
@@ -161,9 +161,11 @@ export function Notebook({
 	}
 	function remove() {
 		pending.current.get(active)?.();
-		const rest = threads.filter((t) => t.id !== active);
-		if (!rest.length) rest.push(blank());
-		save({ threads: rest, active: rest[0].id });
+		save((old) => {
+			const rest = (old ?? initial).threads.filter((t) => t.id !== active);
+			if (!rest.length) rest.push(blank());
+			return { threads: rest, active: rest[0].id };
+		});
 	}
 	const locked = thread.turns.length > 0 || thread.run.kind === "asking";
 	const shown =
@@ -195,8 +197,12 @@ export function Notebook({
 				focus((i) => i + 1);
 			}}
 			remove={remove}
-			refresh={() =>
-				update(active, (t) => ({ ...t, snapshot: "loading", ...(locked ? {} : { source: "", label: "" }) }))
+			refresh={(modelOnly) =>
+				update(active, (t) => ({
+					...t,
+					snapshot: "loading",
+					...(locked || modelOnly ? {} : { source: "", label: null }),
+				}))
 			}
 			source={(source, label) => {
 				if (!locked) update(active, (t) => ({ ...t, source, label }));

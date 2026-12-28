@@ -79,11 +79,9 @@ export default defineFacet((host, facet) => {
 				if (!found) throw invalid("args", "No such conversation");
 				return { open: value, found };
 			};
-			const currentModel = async (
-				readAgent: () => ReturnType<Conversation["agent"]>,
-			): Promise<ModelChoice | null> => {
-				const agent = await readAgent();
-				const value = settings.value;
+			const currentModel = async (found: Conversation, context: Context): Promise<ModelChoice | null> => {
+				const value = await until(settings, (entry) => entry !== undefined, context);
+				const agent = await found.agent(context);
 				if (!value?.known || value.ended) return null;
 				const own = value.conversations.get(conversation);
 				if (own?.archived) return null;
@@ -101,7 +99,7 @@ export default defineFacet((host, facet) => {
 				reply: () => shown,
 				snapshot: async (_args, context) => {
 					const { found } = await open(context);
-					return { entries: await sources(found, context), model: await currentModel(() => found.agent(context)) };
+					return { entries: await sources(found, context), model: await currentModel(found, context) };
 				},
 				ask: async (ask, context): Promise<Reply> => {
 					if (active) return { status: "failed", text: "" };
@@ -121,7 +119,7 @@ export default defineFacet((host, facet) => {
 							settled = await infer({
 								ask,
 								models: runtime.models,
-								currentModel: (ctx) => currentModel(() => found.agent(ctx)),
+								currentModel: (ctx) => currentModel(found, ctx),
 								context: running,
 								progress: (value) => reply.set(value),
 							});

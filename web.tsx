@@ -1,5 +1,5 @@
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
-import { CallSplitIcon, plugin, useMe } from "@earendil-works/pi-roam/v1/web";
+import { CallSplitIcon, plugin, useMe, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { useMainConversation } from "@earendil-works/pi-roam/v1/web/sessions";
 import {
 	type ComposerButtonProps,
@@ -12,11 +12,11 @@ import {
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import styles from "./button.module.css";
 import { SOURCE_LIMIT } from "./contract.ts";
+import { messages } from "./messages.ts";
 import { type Binding, Notebook } from "./notebook.tsx";
 import { sidechatPlugin } from "./plugin.ts";
 
 const pane = plugin("cunninglab.sidechat").sidePart<undefined>("pane");
-const messages = sidechatPlugin.messages({ en: { title: "Sidechat" } });
 export default defineFacet((_host, self) => {
 	self.contribute(Translations, messages.translations);
 	self.contribute(SessionParts, [
@@ -26,6 +26,7 @@ export default defineFacet((_host, self) => {
 			icon: CallSplitIcon,
 			component: Dock,
 			keepMounted: true,
+			opens: "open",
 		}),
 	]);
 	composerPart(self, { slot: "controls", part: sidechatPlugin.id("open"), component: Button });
@@ -80,6 +81,7 @@ function selection(session: string, conversation: string) {
 	return picked.toString().trim().slice(0, SOURCE_LIMIT);
 }
 function Launcher({ session, conversation, insert, focus }: SessionPartProps & Pick<Binding, "insert" | "focus">) {
+	const { t } = useMessages(messages);
 	const main = useMainConversation(session);
 	const side = useSessionSide();
 	const key = useKey({ session, conversation });
@@ -102,6 +104,10 @@ function Launcher({ session, conversation, insert, focus }: SessionPartProps & P
 				!button.current?.getClientRects().length
 			)
 				return;
+			const frame = button.current.closest("[data-coding-session]");
+			if (event.target instanceof Node && frame && !frame.contains(event.target)) {
+				if (event.target !== document.body || document.querySelectorAll("[data-btw]").length !== 1) return;
+			}
 			event.preventDefault();
 			button.current.click();
 		};
@@ -119,9 +125,9 @@ function Launcher({ session, conversation, insert, focus }: SessionPartProps & P
 			className={styles.open}
 			ref={button}
 			type="button"
-			title="Sidechat · Alt+/"
+			title={t("launcherTitle")}
 			aria-keyshortcuts="Alt+/"
-			aria-label="Open Sidechat"
+			aria-label={t("open")}
 			onClick={() => {
 				bindings.set(key, { insert, focus, request: { text: selection(session, conversation) } });
 				notify();

@@ -1,9 +1,9 @@
-import type { Exchange, Reply, Snapshot } from "./contract.ts";
+import type { Exchange, Reply, Snapshot, Source } from "./contract.ts";
 export type Thread = {
 	id: string;
 	draft: string;
 	source: string;
-	label: string;
+	label: "selection" | "none" | { recent: number } | Pick<Source, "index" | "role"> | null;
 	turns: (Exchange & { id: string })[];
 	forkAt?: number;
 	run:
@@ -26,8 +26,8 @@ export type PanelProps = {
 	create: () => void;
 	fork: (index: number) => void;
 	remove: () => void;
-	refresh: () => void;
-	source: (text: string, label: string) => void;
+	refresh: (modelOnly: boolean) => void;
+	source: (text: string, label: Thread["label"]) => void;
 	edit: (draft: string) => void;
 	ask: () => void;
 	stop: () => void;
