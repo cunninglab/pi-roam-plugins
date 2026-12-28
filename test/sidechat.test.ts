@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "node:test";
@@ -17,6 +17,7 @@ import {
 	targetPath,
 	testModelProvider,
 } from "@earendil-works/pi-roam/v1/testing";
+import { openByKeyboard } from "./latency.ts";
 import { installed } from "./package.ts";
 
 it("keeps the main draft and inserts only on request in the Coding app", async (t) => {
@@ -27,6 +28,9 @@ it("keeps the main draft and inserts only on request in the Coding app", async (
 	const folder = await mkdtemp(join(tmpdir(), "sidechat-page-"));
 	try {
 		const { server, browser: b } = page;
+		const shots = process.env.SIDECHAT_SHOTS;
+		if (shots) await mkdir(shots, { recursive: true });
+		const capture = (name: string) => (shots ? b.screenshot(join(shots, `${name}.png`)) : undefined);
 		const by = { kind: "person", person: page.as.person } as const;
 		const { pi, project } = await server.host.root(async (ctx) => {
 			const things = await ctx.get(Things, {});
@@ -75,15 +79,7 @@ it("keeps the main draft and inserts only on request in the Coding app", async (
 		const panel = 'section[aria-label="Sidechat"]';
 		const question = `${panel} textarea`;
 		const text = (selector: string) => b.evaluate<string>(`document.querySelector('${selector}').innerText`);
-		await b.call("Input.dispatchKeyEvent", {
-			type: "keyDown",
-			modifiers: 1,
-			key: "/",
-			code: "Slash",
-			windowsVirtualKeyCode: 191,
-		});
-		await b.call("Input.dispatchKeyEvent", { type: "keyUp", key: "/", code: "Slash", windowsVirtualKeyCode: 191 });
-		await b.wait(`document.querySelector('${question}')`);
+		const elapsed = await openByKeyboard(b, question);
 		await b.type(question, "What about writes during migration?");
 		await b.wait(
 			`document.querySelector('${panel} [aria-label="Ask"]:not(:disabled)') || document.querySelector('${panel}').innerText.includes('Offline')`,
@@ -92,7 +88,7 @@ it("keeps the main draft and inserts only on request in the Coding app", async (
 		const preview = `${panel} [aria-label="Frozen source preview"]`;
 		assert.match(await text(preview), /How do we cut over/);
 		assert.doesNotMatch(await text(preview), /Keep this draft/);
-		await b.screenshot(".audit/ask.png");
+		await capture("ask");
 		await b.click(`${panel} [aria-label="Thread source"]`);
 		await b.click(question);
 		assert.match(await text(panel), /faux-1/);
@@ -109,11 +105,11 @@ it("keeps the main draft and inserts only on request in the Coding app", async (
 		await b.click(`${panel} [aria-label="Branch from this reply"]`);
 		assert.equal(await b.evaluate(`document.querySelectorAll('${insert}').length`), 1, "branch excludes later turns");
 		await b.type(question, "Is there a cheaper approach?");
-		await b.screenshot(".audit/branch.png");
+		await capture("branch");
 		await b.click(`${panel} [aria-label="Delete thread"]`);
 		await b.click(`${panel} [aria-label="Confirm delete thread"]`);
 		assert.equal(await b.evaluate(`document.querySelectorAll('${insert}').length`), 2, "parent stays intact");
-		await b.screenshot(".audit/reply.png");
+		await capture("reply");
 		await b.click(`${panel} [aria-label="New thread"]`);
 		await b.type(question, "A second draft");
 		await b.click(`${panel} [role="tab"]`);
@@ -140,15 +136,23 @@ it("keeps the main draft and inserts only on request in the Coding app", async (
 		await b.size(PHONE);
 		await b.colorScheme("dark");
 		await b.click(question);
-		await b.screenshot(".audit/phone.png");
+		await capture("phone");
 		assert.equal(
 			await b.evaluate(`document.querySelector('${question}').value`),
 			"A second draft",
 			"layout switch preserves active draft",
 		);
 		assert.equal(await b.evaluate(`document.querySelector('${panel}').scrollWidth<=innerWidth`), true);
+		await b.click(`${panel} [role="tab"]`);
+		assert.equal(await b.evaluate(`document.querySelectorAll('${insert}').length`), 2, "phone preserves history");
+		await capture("narrow");
+		await b.size(DESKTOP);
+		await b.wait(`document.querySelector('${insert}')`);
+		await b.click(`${panel} [role="tab"]:nth-child(2)`);
+		assert.equal(await b.evaluate(`document.querySelector('${question}').value`), "A second draft");
 		assert.deepEqual(b.errors, []);
 		assert.deepEqual(server.errors, []);
+		if (elapsed !== undefined) t.diagnostic(`Alt+/ to focused frame: ${elapsed.toFixed(1)} ms`);
 	} finally {
 		await page.close(context);
 		await rm(folder, { recursive: true, force: true });
