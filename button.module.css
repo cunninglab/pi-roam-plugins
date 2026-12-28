@@ -1,0 +1,29 @@
+.open {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	height: 30px;
+	padding: 0 8px;
+	border-radius: 10px;
+	border: 0;
+	background: transparent;
+	color: inherit;
+	font: 550 13px / 1 system-ui;
+	cursor: pointer;
+}
+.open svg {
+	width: 16px;
+	height: 16px;
+}
+.open:hover,
+.open:focus-visible {
+	background: color-mix(in srgb, currentColor 9%, transparent);
+}
+@media (max-width: 480px) {
+	.open span {
+		display: none;
+	}
+	.open {
+		padding: 0 6px;
+	}
+}

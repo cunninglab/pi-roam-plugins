@@ -4,7 +4,8 @@ export type Thread = {
 	draft: string;
 	source: string;
 	label: string;
-	turns: Exchange[];
+	turns: (Exchange & { id: string })[];
+	forkAt?: number;
 	run:
 		| { kind: "ready" }
 		| { kind: "asking"; question: string; text: string }
@@ -23,6 +24,7 @@ export type PanelProps = {
 	focusKey: number;
 	select: (id: string) => void;
 	create: () => void;
+	fork: (index: number) => void;
 	remove: () => void;
 	refresh: () => void;
 	source: (text: string, label: string) => void;

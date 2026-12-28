@@ -1,0 +1,156 @@
+import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { it } from "node:test";
+import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
+import { CodingApp, Project } from "@earendil-works/pi-roam/v1/coding";
+import { makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
+import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import {
+	DESKTOP,
+	ids,
+	openPage,
+	owner,
+	PHONE,
+	TEST_MODEL_PROVIDER,
+	targetPath,
+	testModelProvider,
+} from "@earendil-works/pi-roam/v1/testing";
+import { installed } from "./package.ts";
+
+it("keeps the main draft and inserts only on request in the Coding app", async (t) => {
+	const page = await openPage(
+		{ plugins: [await installed(t), TEST_MODEL_PROVIDER], as: owner, viewport: DESKTOP },
+		context,
+	);
+	const folder = await mkdtemp(join(tmpdir(), "sidechat-page-"));
+	try {
+		const { server, browser: b } = page;
+		const by = { kind: "person", person: page.as.person } as const;
+		const { pi, project } = await server.host.root(async (ctx) => {
+			const things = await ctx.get(Things, {});
+			const pi = await things.pi({}, ctx);
+			const { workspace: project } = await makeWorkspace(
+				things,
+				Project,
+				{ workspace: pi, name: "Atlas", by, input: { folder: ids.folder(folder) } },
+				ctx,
+			);
+			return { pi, project };
+		}, context);
+		const provider = await testModelProvider(
+			server,
+			{
+				workspace: project,
+				by: page.as,
+				script: ["Replay writes before cutover. Verify the row counts.", "Keep the old table for rollback."],
+			},
+			context,
+		);
+		const { workspace } = await server.host.root(
+			async (ctx) =>
+				makeWorkspace(
+					await ctx.get(Things, {}),
+					SessionWorkspace,
+					{
+						workspace: project,
+						name: "Migration plan",
+						by,
+						input: { model: { provider, model: ids.model("faux-1"), thinking: "off" } },
+					},
+					ctx,
+				),
+			context,
+		);
+		await page.open(
+			targetPath([pi, project, workspace], { kind: "workspace", workspace }, { kind: "app", app: CodingApp }),
+		);
+		const field = "[data-composer-field] [contenteditable=true]";
+		await b.wait(`document.querySelector('${field}')`);
+		await b.type(field, "How do we cut over without losing writes?");
+		await b.enter();
+		await b.wait(`document.querySelector('[data-transcript-answer]')?.innerText.includes('row counts')`);
+		await b.type(field, "Keep this draft.");
+		const panel = 'section[aria-label="Sidechat"]';
+		const question = `${panel} textarea`;
+		const text = (selector: string) => b.evaluate<string>(`document.querySelector('${selector}').innerText`);
+		await b.call("Input.dispatchKeyEvent", {
+			type: "keyDown",
+			modifiers: 1,
+			key: "/",
+			code: "Slash",
+			windowsVirtualKeyCode: 191,
+		});
+		await b.call("Input.dispatchKeyEvent", { type: "keyUp", key: "/", code: "Slash", windowsVirtualKeyCode: 191 });
+		await b.wait(`document.querySelector('${question}')`);
+		await b.type(question, "What about writes during migration?");
+		await b.wait(
+			`document.querySelector('${panel} [aria-label="Ask"]:not(:disabled)') || document.querySelector('${panel}').innerText.includes('Offline')`,
+		);
+		await b.click(`${panel} [aria-label="Thread source"]`);
+		const preview = `${panel} [aria-label="Frozen source preview"]`;
+		assert.match(await text(preview), /How do we cut over/);
+		assert.doesNotMatch(await text(preview), /Keep this draft/);
+		await b.screenshot(".audit/ask.png");
+		await b.click(`${panel} [aria-label="Thread source"]`);
+		await b.click(question);
+		assert.match(await text(panel), /faux-1/);
+		await b.enter();
+		const insert = `${panel} [aria-label="Insert reply into main draft"]`;
+		await b.wait(
+			`document.querySelector('${insert}') || document.querySelector('${panel}').innerText.includes('Try asking')`,
+		);
+		assert.match(await text(panel), /Replay writes before cutover/);
+		assert.equal((await text(field)).trim(), "Keep this draft.");
+		await b.type(question, "What do we verify?");
+		await b.enter();
+		await b.wait(`document.querySelectorAll('${insert}').length===2`);
+		await b.click(`${panel} [aria-label="Branch from this reply"]`);
+		assert.equal(await b.evaluate(`document.querySelectorAll('${insert}').length`), 1, "branch excludes later turns");
+		await b.type(question, "Is there a cheaper approach?");
+		await b.screenshot(".audit/branch.png");
+		await b.click(`${panel} [aria-label="Delete thread"]`);
+		await b.click(`${panel} [aria-label="Confirm delete thread"]`);
+		assert.equal(await b.evaluate(`document.querySelectorAll('${insert}').length`), 2, "parent stays intact");
+		await b.screenshot(".audit/reply.png");
+		await b.click(`${panel} [aria-label="New thread"]`);
+		await b.type(question, "A second draft");
+		await b.click(`${panel} [role="tab"]`);
+		assert.equal(await b.evaluate(`document.querySelector('${question}').value`), "");
+		await b.wait(`document.querySelector('${insert}:not(:disabled)')`);
+		await b.evaluate(
+			`(() => { const p=document.querySelector('${panel} [aria-label="Thread replies"] p');const range=new Range(); range.setStart(p.firstChild,0); range.setEnd(p.firstChild,12);window.getSelection().removeAllRanges(); window.getSelection().addRange(range);})()`,
+		);
+		await b.click(`${panel} [aria-label="Insert selection into main draft"]`);
+		await b.wait(`document.querySelector('${field}').innerText.includes('Replay')`);
+		assert.match(await text(field), /Keep this draft\./);
+		assert.doesNotMatch(await text(field), /cutover/);
+		assert.equal(await b.evaluate(`document.querySelectorAll('[data-transcript-answer]').length`), 1);
+		await b.click(`${panel} [role="tab"]:nth-child(2)`);
+		assert.equal(await b.evaluate(`document.querySelector('${question}').value`), "A second draft");
+		await b.evaluate(
+			`(()=>{const answer=document.querySelector('[data-transcript-answer] p');const r=new Range();r.setStart(answer.firstChild,0);r.setEnd(answer.firstChild,13);window.getSelection().removeAllRanges();window.getSelection().addRange(r)})()`,
+		);
+		await b.click("[data-btw]");
+		await b.wait(`document.querySelector('${panel}').innerText.includes('Selection')`);
+		await b.click(`${panel} [aria-label="Thread source"]`);
+		assert.equal(await text(preview), "Replay writes");
+		await b.click(`${panel} [role="tab"]:nth-child(2)`);
+		await b.size(PHONE);
+		await b.colorScheme("dark");
+		await b.click(question);
+		await b.screenshot(".audit/phone.png");
+		assert.equal(
+			await b.evaluate(`document.querySelector('${question}').value`),
+			"A second draft",
+			"layout switch preserves active draft",
+		);
+		assert.equal(await b.evaluate(`document.querySelector('${panel}').scrollWidth<=innerWidth`), true);
+		assert.deepEqual(b.errors, []);
+		assert.deepEqual(server.errors, []);
+	} finally {
+		await page.close(context);
+		await rm(folder, { recursive: true, force: true });
+	}
+});
