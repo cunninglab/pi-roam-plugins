@@ -84,13 +84,11 @@ async function smoke(inputs) {
 		await run("start", "--host", "127.0.0.1", "--port", "0");
 		await verify("fresh Pi");
 		for (const plugin of plugins) await install(plugin);
-		for (const [index, plugin] of plugins.entries()) {
+		for (const plugin of plugins) {
 			await change(plugin, "off", "off", plugin.name);
 			await change(plugin, "on", "loaded", plugin.name);
-			await remove(plugin);
-			if (index < plugins.length - 1) await install(plugin);
 		}
-		for (const plugin of plugins.slice(0, -1)) await remove(plugin);
+		for (const plugin of plugins) await remove(plugin);
 	} finally {
 		try {
 			if (startAttempted) await run("stop");

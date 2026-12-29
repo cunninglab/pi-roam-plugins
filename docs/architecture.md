@@ -20,7 +20,7 @@ Native workspaces hoist the existing tools and preserve the established `npm pac
 
 Share checks, packaging and isolated lifecycle tests. Keep product prompts, data models, UI, permissions, simulated responses and compatibility decisions local. Both the server and browser tests for Sidechat use simulated providers; those scripts are not in the package. Prefer the SDK’s test helpers before extracting a fixture. When a second product needs the same thing, extract only a proven development-time helper. A runtime library needs a separate distribution decision, a change to the package gate and an install test without the checkout.
 
-The import check reads TypeScript’s parsed imports. It is a guardrail, not a sandbox for arbitrary code. New entry point shapes, assets read outside static imports, and runtime dependencies need an explicit update to `tooling/boundaries.mjs` and a test. Do not bypass a missing file by adding the entire repository to `files`.
+The import check reads TypeScript’s parsed imports. It is a guardrail, not a sandbox for arbitrary code. List extra native Markdown pages individually in the product’s npm `files`, for example `docs/usage.md`. Other assets read outside static imports, new entry point shapes and runtime dependencies need an explicit update to `tooling/boundaries.mjs` and a test. Do not bypass a missing file by adding the entire repository to `files`.
 
 ## Sidechat migration
 

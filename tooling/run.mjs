@@ -85,13 +85,14 @@ try {
 				const dir = pack(plugin, temp, graph);
 				dirs.push(dir);
 				run("npm", ["test", ...workspace], { ...process.env, ROAM_TEST_PLUGIN_DIR: dir });
+				run(process.execPath, ["tooling/smoke.mjs", dir]);
 				break;
 			}
 			default:
 				throw new Error(`Unknown command: ${command}`);
 		}
 	}
-	if (command === "verify") run(process.execPath, ["tooling/smoke.mjs", ...dirs]);
+	if (dirs.length > 1) run(process.execPath, ["tooling/smoke.mjs", ...dirs]);
 } finally {
 	rmSync(temp, { recursive: true, force: true });
 }

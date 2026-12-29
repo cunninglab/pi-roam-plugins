@@ -31,3 +31,9 @@ test("npm workspace links cannot supply runtime imports", (t) => {
 	const p = sample(t, `await import('pi-roam-other/contract');`);
 	assert.throws(() => checkImports(p), /cross-plugin import/);
 });
+
+test("a product can ship a named Roam document without shipping its entire docs folder", () => {
+	const expected = releaseFiles({ pkg: { files: ["docs/usage.md", "*.ts"] } }, new Map());
+	assert.ok(expected.includes("docs/usage.md"));
+	assert.ok(!expected.includes("*.ts"));
+});

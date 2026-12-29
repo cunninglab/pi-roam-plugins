@@ -21,6 +21,6 @@ npm run build -- sidechat
 npm run verify -- sidechat
 ```
 
-`build` creates the installable package and checksum in `dist/sidechat/<version>/`. `verify` tests it on an isolated Pi. Omit `-- sidechat` to process every plugin. See [development](docs/development.md), [architecture](docs/architecture.md), [release steps](docs/releasing.md) and [contributing](CONTRIBUTING.md).
+`build` creates the installable package and checksum in `dist/sidechat/<version>/`. `verify` tests it on an isolated Pi. Sidechat’s “Build and test from source” commands run inside `plugins/sidechat/` in a source checkout, not in the extracted installation folder. In particular, never run bare `npm pack` at the root. Omit `-- sidechat` to process every plugin. See [development](docs/development.md), [architecture](docs/architecture.md), [release steps](docs/releasing.md) and [contributing](CONTRIBUTING.md).
 
 MIT licensed. These are third-party plugins, not part of Pi Roam.

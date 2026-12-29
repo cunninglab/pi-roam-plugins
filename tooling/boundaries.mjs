@@ -17,7 +17,10 @@ export function product(folder) {
 	assert.equal(pkg.name, `pi-roam-${folder}`);
 	assert.equal(manifest.name, `cunninglab.${folder}`);
 	assert.equal(manifest.version, pkg.version, `${folder}: manifest and npm versions disagree`);
-	assert.equal(valid(pkg.version), pkg.version);
+	assert.ok(
+		typeof pkg.version === "string" && valid(pkg.version) === pkg.version,
+		`${folder}: use an exact semantic version`,
+	);
 	assert.ok(
 		readFileSync(join(dir, "CHANGELOG.md"), "utf8").split(/\r?\n/).includes(`## [${pkg.version}]`),
 		`${folder}: missing changelog entry`,
@@ -92,6 +95,9 @@ export function releaseFiles({ pkg }, graph) {
 		"tsconfig.json",
 		"plugin.ts",
 	]);
+	for (const file of pkg.files ?? []) {
+		if (/^docs\/[\w-]+\.md$/.test(file)) files.add(file);
+	}
 	for (const entry of Object.values(pkg.exports ?? {})) files.add(entry.replace(/^\.\//, ""));
 	for (const file of graph.keys()) if (/^(server|worker|web)\.tsx?$/.test(file)) files.add(file);
 	for (const path of files) {
