@@ -90,9 +90,27 @@ it("keeps the main draft and inserts only on request in the Coding app", async (
 		assert.match(await text(preview), /How do we cut over/);
 		assert.doesNotMatch(await text(preview), /Keep this draft/);
 		await capture("ask");
+		const select = `${panel} [aria-label="Choose source message"]`;
+		await b.evaluate(
+			`(()=>{const s=document.querySelector('${select}');s.value='none';s.dispatchEvent(new Event('change',{bubbles:true}))})()`,
+		);
+		await b.wait(`!document.querySelector('${preview}')`);
+		await b.click(`${panel} [title="Reset source from the latest conversation"]`);
+		await b.wait(`document.querySelector('${preview}')`);
+		assert.match(await text(preview), /How do we cut over/);
 		await b.click(`${panel} [aria-label="Thread source"]`);
 		await b.click(question);
 		assert.match(await text(panel), /faux-1/);
+		await b.evaluate(`(()=>{
+ const box=document.querySelector('${question}');
+ box.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true}));
+ box.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',isComposing:true,bubbles:true}));
+ box.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true}));
+ })()`);
+		assert.equal(
+			await b.evaluate(`document.querySelector('${question}').value`),
+			"What about writes during migration?",
+		);
 		await b.enter();
 		const insert = `${panel} [aria-label="Insert reply into main draft"]`;
 		await b.wait(
@@ -100,6 +118,12 @@ it("keeps the main draft and inserts only on request in the Coding app", async (
 		);
 		assert.match(await text(panel), /Replay writes before cutover/);
 		assert.equal((await text(field)).trim(), "Keep this draft.");
+		await b.evaluate(
+			`void Object.defineProperty(navigator,'clipboard',{value:{writeText:async value=>{window.copied=value}},configurable:true})`,
+		);
+		await b.click(`${panel} [aria-label="Copy reply"]`);
+		await b.wait(`window.copied && document.querySelector('${panel}').innerText.includes('Copied')`);
+		assert.equal(await b.evaluate("window.copied"), "Replay writes before cutover. Verify the row counts.");
 		await b.type(question, "What do we verify?");
 		await b.enter();
 		await b.wait(`document.querySelectorAll('${insert}').length===2`);

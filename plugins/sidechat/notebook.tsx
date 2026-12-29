@@ -1,11 +1,12 @@
 import { BACKGROUND_CONTEXT, uuidv7, withCancel } from "@earendil-works/pi-roam/v1";
-import { plugin, useHeldEach, usePageSlot } from "@earendil-works/pi-roam/v1/web";
+import { ConversationChoice } from "@earendil-works/pi-roam/v1/sessions";
+import { plugin, useHeld, useHeldEach, usePageSlot } from "@earendil-works/pi-roam/v1/web";
 import {
 	type ComposerButtonProps,
 	type SessionPartProps,
 	useOpenConversation,
 } from "@earendil-works/pi-roam/v1/web/transcript";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { HISTORY_LIMIT, type Reply, Sidechat, type Snapshot, SOURCE_LIMIT } from "./contract.ts";
 import type { PanelProps, Thread } from "./panel.ts";
 import { Panel } from "./view.tsx";
@@ -31,13 +32,13 @@ function recent(snapshot: Snapshot): Pick<Thread, "source" | "label"> {
 	}
 	return { source: parts.join("\n\n"), label: parts.length ? { recent: parts.length } : "none" };
 }
-function finish(thread: Branch, reply: Reply): Branch {
-	if (thread.run.kind !== "asking") return thread;
+function finish(thread: Branch, id: string, reply: Reply): Branch {
+	if (thread.run.kind !== "asking" || thread.run.id !== id) return thread;
 	const { question } = thread.run;
 	if (reply.status === "done" && reply.text.trim())
 		return {
 			...thread,
-			turns: [...thread.turns, { id: uuidv7(), question, answer: reply.text }],
+			turns: [...thread.turns, { id, question, answer: reply.text }],
 			run: { kind: "ready" },
 		};
 	const { status } = reply;
@@ -46,8 +47,9 @@ function finish(thread: Branch, reply: Reply): Branch {
 		draft: thread.draft || question,
 		run: {
 			kind: "error",
+			id,
 			question,
-			text: reply.text,
+			text: reply.status === "changed" ? "" : reply.text || thread.run.text,
 			status: status === "idle" || status === "streaming" || status === "done" ? "failed" : status,
 		},
 	};
@@ -72,16 +74,36 @@ export function Notebook({
 	const [focusKey, focus] = useState(0);
 
 	const pending = useRef(new Map<string, () => void>());
+	const choice = useHeld(ConversationChoice, { session, conversation }, ["model"]);
+	const held = useHeld(Sidechat, { session, conversation, thread: active }, []);
+	const send = held.kind === "ready" ? held.held.can.send : undefined;
+	const thread = threads[threads.findIndex((item) => item.id === active)];
 	const holds = useHeldEach(
 		Sidechat,
-		threads.map(({ id }) => ({ session, conversation, thread: id })),
+		threads.filter((item) => item.run.kind === "asking").map((item) => ({ session, conversation, thread: item.id })),
 		["reply"],
 	);
-	const index = threads.findIndex((t) => t.id === active);
-	const thread = threads[index];
-	const held = holds[index];
-	const send = held?.kind === "ready" ? held.held.can.send : undefined;
-	const data = held?.kind === "ready" ? held.held.data.reply : undefined;
+	useLayoutEffect(() => {
+		const progress = new Map<string, string>();
+		for (const hold of holds) {
+			if (hold.kind !== "ready") continue;
+			const { id, text } = hold.held.data.reply;
+			if (id && text) progress.set(id, text);
+		}
+		if (!progress.size) return;
+		save((old) => {
+			if (!old) return old;
+			let changed = false;
+			const next = old.threads.map((item) => {
+				if (item.run.kind !== "asking") return item;
+				const text = progress.get(item.run.id);
+				if (!text || item.run.text === text) return item;
+				changed = true;
+				return { ...item, run: { ...item.run, text } };
+			});
+			return changed ? { ...old, threads: next } : old;
+		});
+	}, [holds, save]);
 	const update = useCallback(
 		(id: string, change: (t: Branch) => Branch) =>
 			save((old) => {
@@ -139,11 +161,13 @@ export function Notebook({
 		)
 			return;
 		const { context, cancel } = withCancel(BACKGROUND_CONTEXT);
-		pending.current.set(active, () => cancel());
-		update(active, (t) => ({ ...t, draft: "", run: { kind: "asking", question, text: "" } }));
+		const id = uuidv7();
+		pending.current.set(active, cancel);
+		update(active, (t) => ({ ...t, draft: "", run: { kind: "asking", id, question, text: "" } }));
 		try {
 			const result = await send.ask(
 				{
+					id,
 					model: info.model,
 					question,
 					source: thread.source,
@@ -151,15 +175,16 @@ export function Notebook({
 				},
 				context,
 			);
-			update(active, (t) => finish(t, result));
+			update(active, (t) => finish(t, id, result));
 		} catch {
-			update(active, (t) => finish(t, { status: "failed", text: "" }));
+			update(active, (t) => finish(t, id, { status: "failed", text: "" }));
 		} finally {
 			pending.current.delete(active);
 			cancel();
 		}
 	}
 	function remove() {
+		focus((i) => i + 1);
 		pending.current.get(active)?.();
 		save((old) => {
 			const rest = (old ?? initial).threads.filter((t) => t.id !== active);
@@ -168,20 +193,17 @@ export function Notebook({
 		});
 	}
 	const locked = thread.turns.length > 0 || thread.run.kind === "asking";
-	const shown =
-		thread.run.kind === "asking" && data?.status === "streaming"
-			? { ...thread, run: { ...thread.run, text: data.text } }
-			: thread;
 	return (
 		<Panel
-			thread={shown}
+			thread={thread}
+			modelHint={choice.kind === "ready" ? choice.held.data.model?.model : undefined}
 			threads={threads}
 			focusKey={focusKey}
-			snapshot={!send && held?.kind !== "loading" ? "offline" : thread.snapshot}
+			snapshot={send ? thread.snapshot : held.kind === "loading" ? "loading" : "offline"}
 			canInsert={!!binding}
-			select={(id) => {
+			select={(id, focusInput) => {
 				save((old) => ({ ...(old ?? initial), active: id }));
-				focus((i) => i + 1);
+				if (focusInput) focus((i) => i + 1);
 			}}
 			create={() => create()}
 			fork={(index) => {
@@ -210,7 +232,10 @@ export function Notebook({
 			edit={(draft) => update(active, (t) => ({ ...t, draft }))}
 			ask={() => void ask()}
 			stop={() => {
-				void send?.stop(BACKGROUND_CONTEXT).catch(() => pending.current.get(active)?.());
+				if (thread.run.kind !== "asking") return;
+				const cancel = pending.current.get(active);
+				if (!send) cancel?.();
+				else void send.stop({ id: thread.run.id }, BACKGROUND_CONTEXT).catch(() => cancel?.());
 			}}
 			insert={(text) => {
 				binding?.insert(text);

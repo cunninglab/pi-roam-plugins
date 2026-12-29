@@ -24,24 +24,29 @@ const Snapshot = obj({ model: union([ModelChoice, nul()]), entries: arr(Source, 
 export type Snapshot = Static<typeof Snapshot>;
 const Exchange = obj({ question: str({ min: 1, max: QUESTION_LIMIT }), answer: str({ min: 1, max: ANSWER_LIMIT }) });
 export type Exchange = Static<typeof Exchange>;
+const RunId = str({ min: 1, max: 64 });
 const Ask = obj({
+	id: RunId,
 	model: ModelChoice,
 	source: str({ max: SOURCE_LIMIT }),
 	history: arr(Exchange, { max: HISTORY_LIMIT }),
 	question: str({ min: 1, max: QUESTION_LIMIT }),
 });
 export type Ask = Static<typeof Ask>;
-const Reply = obj({
+const replyFields = {
 	status: oneOf("idle", "streaming", "done", "stopped", "failed", "changed", "limit"),
 	text: str({ max: ANSWER_LIMIT }),
-});
+};
+const Reply = obj(replyFields);
+const Frame = obj({ id: union([RunId, nul()]), ...replyFields });
+export type Frame = Static<typeof Frame>;
 export type Reply = Static<typeof Reply>;
 export const Sidechat = sidechatPlugin.remote("thread", {
-	version: 1,
+	version: 2,
 	params: { session: SessionId, conversation: ConversationKey, thread: str({ min: 1, max: 64 }) },
 	hostAddress: ({ session }) => Session({ session }),
 	admission: obj({}),
-	state: { reply: Reply },
-	methods: { snapshot: method(obj({}), Snapshot), ask: method(Ask, Reply), stop: method() },
+	state: { reply: Frame },
+	methods: { snapshot: method(obj({}), Snapshot), ask: method(Ask, Reply), stop: method(obj({ id: RunId }), nul()) },
 	ticks: { send: { gives: ["reply", "snapshot", "ask", "stop"] } },
 });

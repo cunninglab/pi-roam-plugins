@@ -8,9 +8,10 @@ export type Thread = {
 	forkAt?: number;
 	run:
 		| { kind: "ready" }
-		| { kind: "asking"; question: string; text: string }
+		| { kind: "asking"; id: string; question: string; text: string }
 		| {
 				kind: "error";
+				id: string;
 				question: string;
 				text: string;
 				status: Exclude<Reply["status"], "idle" | "streaming" | "done">;
@@ -20,9 +21,10 @@ export type PanelProps = {
 	thread: Thread;
 	threads: Thread[];
 	snapshot: Snapshot | "loading" | "offline";
+	modelHint: string | undefined;
 	canInsert: boolean;
 	focusKey: number;
-	select: (id: string) => void;
+	select: (id: string, focusInput: boolean) => void;
 	create: () => void;
 	fork: (index: number) => void;
 	remove: () => void;

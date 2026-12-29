@@ -31,6 +31,12 @@ Run this on the machine hosting a running Pi. Confirm the folder when prompted. 
 2. Press **Enter** to ask, **Shift+Enter** for a new line. **Stop** affects that answer only. With a completed answer the source stays fixed. Use **+** for fresh context. If you changed the main model, choose **Source → Refresh model**. Review the new model before asking again. **Branch here** copies the thread up to that reply, not the later turns.
 3. **Insert reply** uses the full Markdown. Highlight part of a rendered answer for **Insert selection**. These use the main composer’s insertion behavior. Check the draft before you send. **Escape** returns to chat. If the composer is unavailable, copy instead.
 
+The model name appears beside **Source**. You can type while the worker checks the model and loads the source. **Ask** stays disabled until both are ready. A name alone does not mean you can send. If the model changes during a reply, refresh it and review the source before asking again.
+
+Scroll up or select text to pause following the reply. Scroll to the end to follow again. Use the arrow keys on the thread tabs to switch without leaving the tab bar. After a stop or error, check the partial answer and your draft before retrying. Sidechat never retries automatically.
+
+模型名称在输入框上方。你可以先打字，等来源和模型确认后再提问。向上滚动或选中文字时，回复不会自动跟到末尾。切换分支后再回来，可以继续读。停止或失败后请检查草稿，插件不会自动重试。
+
 ## What leaves the page · 数据范围
 
 Opening the pane requests a snapshot from your session worker, not a model answer. The worker looks through at most 192 recent records for up to 24 committed human and assistant texts. It skips tool records, reasoning, attachment data and expanded mentions. The default uses up to six recent texts. Explicit selections use the highlighted transcript text instead, so inspect the preview for sensitive information.
@@ -45,11 +51,27 @@ Sidechat keeps drafts and history in page memory, not a separate saved conversat
 
 Use a separate checkout with npm, `tar` and Chromium (`CHROMIUM_BIN` if needed). The npm package ships TypeScript source. Roam supplies the runtime dependencies. Loading a development checkout with its own SDK under `node_modules` can fail Roam’s plugin boundary check. Install the unpacked artifact instead.
 
+Run these commands at the workspace root in a clean checkout:
+
 ```sh
 npm ci --ignore-scripts
-npm run check
-npm test
-npm pack --ignore-scripts
+npm run check -- sidechat
+npm test -- sidechat
+npm run build -- sidechat
+npm run verify -- sidechat
 ```
 
-Tests pack the plugin, unpack it outside the checkout and run an isolated Roam worker and a Chromium session with synthetic providers. No model account is needed. `SIDECHAT_SHOTS=./shots npm run test:page` saves screenshots. `SIDECHAT_TIMING=1 npm run test:page` measures from shortcut keydown to the first animation-frame callback with a focused, visible input. This does not measure model latency or paint completion.
+Tests use an isolated SDK server, synthetic providers and Chromium. They load an unpacked archive, not the source folder. Set `ROAM_TEST_PLUGIN_DIR` to the absolute path of a different unpacked archive for the page tests or benchmark. The worker test needs a matching remote contract.
+
+```sh
+out=$(mktemp -d)
+echo "$out"
+SIDECHAT_SHOTS="$out/ui" SIDECHAT_TIMING=1 npm run test:page -w plugins/sidechat
+SIDECHAT_FRAMES="$out/frames" SIDECHAT_HANDOFF_MS=2350 npm run test:page -w plugins/sidechat
+SIDECHAT_SAMPLE="$out/soak.json" npm run test:soak -w plugins/sidechat
+SIDECHAT_SAMPLE="$out/sample.json" npm run bench -w plugins/sidechat
+```
+
+The frame test delays the worker method's return in a temporary copy, after the terminal update. It does not modify the archive. Never compare benchmark results from instrumented copies. The soak test creates and deletes 72 threads and waits past the SDK's hold period. It checks DOM nodes and listener counts, not all memory use.
+
+`SIDECHAT_TIMING` measures Alt+/ to a focused input on the next observed animation frame. The benchmark separately measures first open, reopen, model text, enabled Ask, a verified 19,871-unit answer and browser heap after collection. Set `SIDECHAT_KEYBOARD=1` to use Alt+/ instead of a click. Set `SIDECHAT_STEP=5`, `2` or `1` for the requested delay in milliseconds between chunks. Report gaps and sample variation alongside throughput. Animation callbacks do not prove that a frame reached the screen.

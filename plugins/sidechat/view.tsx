@@ -1,4 +1,3 @@
-import { Markdown } from "@earendil-works/elanor-markdown/react";
 import {
 	AddIcon,
 	ArrowBackIcon,
@@ -14,6 +13,7 @@ import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState
 import { HISTORY_LIMIT, QUESTION_LIMIT } from "./contract.ts";
 import { messages } from "./messages.ts";
 import type { PanelProps, Thread } from "./panel.ts";
+import { ReplyCard, useReplySelection } from "./reply.tsx";
 import styles from "./view.module.css";
 
 function Branch({ size = 22 }: { size?: number }) {
@@ -36,127 +36,13 @@ function composing(event: KeyboardEvent) {
 	return event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229;
 }
 
-function modelAddress(_url: string, kind: "link" | "image", safeAddress: string | null) {
-	return kind === "image" ? null : safeAddress;
-}
-
-function ReplyCard({
-	text,
-	writing = false,
-	fork,
-	canInsert,
-	insert,
-}: Pick<PanelProps, "canInsert" | "insert"> & {
-	text: string;
-	writing?: boolean;
-	fork?: () => void;
-}) {
-	const { t } = useMessages(messages);
-	const content = useRef<HTMLDivElement>(null);
-	const [selected, setSelected] = useState("");
-	const [feedback, setFeedback] = useState<"" | "copied" | "copyFailed" | "addedToDraft">("");
-	const feedbackTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-	useEffect(() => {
-		const root = content.current;
-		if (!root || writing || !canInsert) return;
-		const document = root.ownerDocument;
-		function updateSelection() {
-			const selection = document.getSelection();
-			const within =
-				selection &&
-				!selection.isCollapsed &&
-				root?.contains(selection.anchorNode) &&
-				root?.contains(selection.focusNode);
-			setSelected(within ? selection.toString().trim() : "");
-		}
-		document.addEventListener("selectionchange", updateSelection);
-		return () => document.removeEventListener("selectionchange", updateSelection);
-	}, [writing, canInsert]);
-	useEffect(() => () => clearTimeout(feedbackTimer.current), []);
-
-	function announce(message: typeof feedback) {
-		clearTimeout(feedbackTimer.current);
-		setFeedback(message);
-		feedbackTimer.current = setTimeout(() => setFeedback(""), 2300);
-	}
-
-	async function copy() {
-		try {
-			await navigator.clipboard.writeText(text);
-			if (content.current) announce("copied");
-		} catch {
-			if (content.current) announce("copyFailed");
-		}
-	}
-
-	return (
-		<div className={styles.reply}>
-			<div className={styles.speaker}>
-				<Branch size={17} /> {t("title")}
-			</div>
-			<div ref={content} className={styles.markdown}>
-				{text ? (
-					<Markdown text={text} writing={writing} urlTransform={modelAddress} />
-				) : (
-					<span className={styles.thinking}>{t("thinking")}</span>
-				)}
-			</div>
-			{!writing && text && (
-				<div className={styles.replyActions}>
-					<button type="button" className={styles.textButton} aria-label={t("copyReply")} onClick={copy}>
-						{feedback === "copied" ? t("copied") : t("copy")}
-					</button>
-					<button
-						type="button"
-						className={styles.textButton}
-						aria-label={t("insertReplyLabel")}
-						disabled={!canInsert}
-						title={canInsert ? t("insertReplyHint") : t("draftUnavailable")}
-						onClick={() => {
-							insert(text);
-							announce("addedToDraft");
-						}}
-					>
-						{t("insertReply")}
-					</button>
-					{fork && !selected && (
-						<button
-							type="button"
-							className={styles.textButton}
-							aria-label={t("branchReply")}
-							title={t("branchHint")}
-							onClick={fork}
-						>
-							{t("branchHere")}
-						</button>
-					)}
-					{canInsert && selected && (
-						<button
-							type="button"
-							className={styles.textButton}
-							aria-label={t("insertSelectionLabel")}
-							onMouseDown={(event) => event.preventDefault()}
-							onClick={() => {
-								insert(selected);
-								announce("addedToDraft");
-							}}
-						>
-							{t("insertSelection")}
-						</button>
-					)}
-					<output className={styles.feedback}>{feedback && t(feedback)}</output>
-				</div>
-			)}
-		</div>
-	);
-}
-
 function SourcePicker({
 	thread,
 	snapshot,
+	model,
 	source,
 	refresh,
-}: Pick<PanelProps, "thread" | "snapshot" | "source" | "refresh">) {
+}: Pick<PanelProps, "thread" | "snapshot" | "source" | "refresh"> & { model: string }) {
 	const { t } = useMessages(messages);
 	const entries = typeof snapshot === "string" ? [] : snapshot.entries;
 	const locked = thread.turns.length > 0 || thread.run.kind === "asking";
@@ -172,8 +58,13 @@ function SourcePicker({
 		<details className={styles.source}>
 			<summary aria-label={t("threadSource")} className={styles.sourceSummary}>
 				<span className={styles.sourceKey}>{t("source")}</span>
-				<span className={styles.ellipsis}>{thread.source ? sourceLabel() : t("none")}</span>
+				<span className={styles.ellipsis}>
+					{!label && snapshot === "loading" ? t("loadingSource") : thread.source ? sourceLabel() : t("none")}
+				</span>
 				<ChevronRightIcon aria-hidden="true" className={styles.chevron} />
+				<span className={styles.model} title={model} aria-busy={snapshot === "loading"}>
+					{model}
+				</span>
 			</summary>
 			<div className={styles.sourceBody}>
 				{thread.source && (
@@ -260,8 +151,9 @@ export function Panel(props: PanelProps) {
 		props;
 	const composer = useRef<HTMLTextAreaElement>(null);
 	const log = useRef<HTMLElement>(null);
+	const selected = useReplySelection(log);
 	const tabs = useRef<HTMLDivElement>(null);
-	const atEnd = useRef(true);
+	const positions = useRef(new Map<string, number>());
 	const isComposing = useRef(false);
 	const [confirmId, setConfirmId] = useState<string>();
 	const cancel = useRef<HTMLButtonElement>(null);
@@ -275,7 +167,7 @@ export function Panel(props: PanelProps) {
 	const model =
 		typeof snapshot === "string"
 			? snapshot === "loading"
-				? t("loadingModel")
+				? (props.modelHint ?? t("loadingModel"))
 				: t("offline")
 			: snapshot.model?.model || t("noModel");
 
@@ -289,22 +181,24 @@ export function Panel(props: PanelProps) {
 		const switched = previousThread.current !== thread.id;
 		if (switched) {
 			previousThread.current = thread.id;
-			atEnd.current = true;
 			tabs.current
 				?.querySelector<HTMLElement>('[aria-selected="true"]')
 				?.scrollIntoView({ block: "nearest", inline: "nearest" });
 		}
 		const element = log.current;
-		if (element && atEnd.current && (switched || element.ownerDocument.getSelection()?.isCollapsed !== false))
+		if (!element) return;
+		const position = positions.current.get(thread.id);
+		if (switched) element.scrollTop = position ?? element.scrollHeight;
+		else if (position === undefined && element.ownerDocument.getSelection()?.isCollapsed !== false)
 			element.scrollTop = element.scrollHeight;
 	}, [focusKey, thread]);
 	useEffect(() => {
 		if (confirming) cancel.current?.focus();
 	}, [confirming]);
 
-	function chooseThread(next: Thread) {
+	function chooseThread(next: Thread, focusInput = true) {
 		setConfirmId(undefined);
-		select(next.id);
+		select(next.id, focusInput);
 	}
 
 	function navigateTabs(event: KeyboardEvent<HTMLButtonElement>, index: number) {
@@ -323,7 +217,7 @@ export function Panel(props: PanelProps) {
 		if (!next) return;
 		event.preventDefault();
 		event.stopPropagation();
-		chooseThread(next);
+		chooseThread(next, false);
 		tabs.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[target]?.focus({ preventScroll: true });
 	}
 
@@ -348,30 +242,6 @@ export function Panel(props: PanelProps) {
 				<button type="button" className={styles.iconButton} aria-label={t("back")} title={t("back")} onClick={back}>
 					<ArrowBackIcon aria-hidden="true" />
 				</button>
-				<div className={styles.title}>
-					<Branch /> <h2>{t("title")}</h2>
-				</div>
-				<button
-					type="button"
-					className={styles.iconButton}
-					aria-label={t("download")}
-					title={t("download")}
-					onClick={() => downloadThread(thread)}
-				>
-					<DownloadIcon aria-hidden="true" />
-				</button>
-				<button
-					ref={deleteButton}
-					type="button"
-					className={styles.iconButton}
-					aria-label={t("deleteThread")}
-					title={t("deleteThread")}
-					onClick={() => setConfirmId(thread.id)}
-				>
-					<DeleteIcon aria-hidden="true" />
-				</button>
-			</header>
-			<div className={styles.tabRow}>
 				<div ref={tabs} role="tablist" aria-label={t("threads")} className={styles.tabs}>
 					{threads.map((item, index) => {
 						const current = item.id === thread.id;
@@ -412,7 +282,26 @@ export function Panel(props: PanelProps) {
 				>
 					<AddIcon aria-hidden="true" />
 				</button>
-			</div>
+				<button
+					type="button"
+					className={styles.iconButton}
+					aria-label={t("download")}
+					title={t("download")}
+					onClick={() => downloadThread(thread)}
+				>
+					<DownloadIcon aria-hidden="true" />
+				</button>
+				<button
+					ref={deleteButton}
+					type="button"
+					className={styles.iconButton}
+					aria-label={t("deleteThread")}
+					title={t("deleteThread")}
+					onClick={() => setConfirmId(thread.id)}
+				>
+					<DeleteIcon aria-hidden="true" />
+				</button>
+			</header>
 			{confirming && (
 				<fieldset className={styles.confirm} aria-label={t("confirmDeletion")}>
 					<span>{t("deletePrompt")}</span>
@@ -425,8 +314,8 @@ export function Panel(props: PanelProps) {
 						aria-label={t("confirmDelete")}
 						onClick={() => {
 							setConfirmId(undefined);
+							positions.current.delete(thread.id);
 							remove();
-							composer.current?.focus();
 						}}
 					>
 						{t("delete")}
@@ -439,20 +328,21 @@ export function Panel(props: PanelProps) {
 				id={`${id}-thread`}
 				aria-labelledby={`${id}-${threads.findIndex((item) => item.id === thread.id)}`}
 			>
-				<SourcePicker key={thread.id} {...props} />
 				<section
 					ref={log}
 					className={styles.log}
 					aria-label={t("threadReplies")}
 					onScroll={(event) => {
 						const element = event.currentTarget;
-						atEnd.current = element.scrollHeight - element.clientHeight - element.scrollTop <= 48;
+						if (element.scrollHeight - element.clientHeight - element.scrollTop <= 1)
+							positions.current.delete(thread.id);
+						else positions.current.set(thread.id, element.scrollTop);
 					}}
 				>
 					{thread.turns.length === 0 && run.kind === "ready" ? (
 						<div className={styles.empty}>
 							<div className={styles.mark}>
-								<Branch size={42} />
+								<Branch size={32} />
 							</div>
 							<h3>{t("emptyTitle")}</h3>
 							<p>{t("emptyHint")}</p>
@@ -462,30 +352,33 @@ export function Panel(props: PanelProps) {
 							{thread.turns.length > HISTORY_LIMIT && (
 								<p className={styles.note}>{t("historyLimit", HISTORY_LIMIT)}</p>
 							)}
-							{thread.turns.map(({ id: turnId, question, answer }, index) => (
-								<div key={turnId} className={styles.exchange}>
-									<div className={styles.question} dir="auto">
-										{question}
+							{[...thread.turns, ...(run.kind === "ready" ? [] : [run])].map((row, index) => {
+								const saved = "answer" in row;
+								const replyId = row.id ?? thread.id;
+								const text = saved ? row.answer : row.text;
+								const writing = !saved && row.kind === "asking";
+								return (
+									<div key={replyId} className={styles.exchange}>
+										<div className={styles.question} dir="auto">
+											{row.question}
+										</div>
+										{(writing || text) && (
+											<ReplyCard
+												id={replyId}
+												selected={selected?.id === replyId ? selected.text : ""}
+												text={text}
+												writing={writing}
+												fork={saved ? () => props.fork(index) : undefined}
+												canInsert={canInsert}
+												insert={insert}
+											/>
+										)}
+										{!saved && row.kind === "error" && (
+											<output className={styles.runNote}>{t(row.status)}</output>
+										)}
 									</div>
-									<ReplyCard
-										fork={() => props.fork(index)}
-										text={answer}
-										canInsert={canInsert}
-										insert={insert}
-									/>
-								</div>
-							))}
-							{run.kind !== "ready" && (
-								<div className={styles.exchange}>
-									<div className={styles.question} dir="auto">
-										{run.question}
-									</div>
-									{(busy || run.text) && (
-										<ReplyCard text={run.text} writing={busy} canInsert={canInsert} insert={insert} />
-									)}
-									{run.kind === "error" && <output className={styles.runNote}>{t(run.status)}</output>}
-								</div>
-							)}
+								);
+							})}
 						</div>
 					)}
 				</section>
@@ -496,60 +389,62 @@ export function Panel(props: PanelProps) {
 						if (canAsk && !isComposing.current) ask();
 					}}
 				>
-					<div className={styles.inputRow}>
-						<textarea
-							ref={composer}
-							aria-label={t("questionLabel")}
-							placeholder={t("questionPlaceholder")}
-							rows={2}
-							maxLength={QUESTION_LIMIT}
-							value={thread.draft}
-							onChange={(event) => edit(event.currentTarget.value)}
-							onCompositionStart={() => {
-								isComposing.current = true;
-							}}
-							onCompositionEnd={() => {
-								isComposing.current = false;
-							}}
-							onBlur={() => {
-								isComposing.current = false;
-							}}
-							onKeyDown={(event) => {
-								if (event.key !== "Enter" || composing(event) || isComposing.current || event.shiftKey) return;
-								event.preventDefault();
-								event.stopPropagation();
-								if (canAsk && !event.repeat) ask();
-							}}
-						/>
-						{busy ? (
-							<button
-								type="button"
-								className={styles.send}
-								aria-label={t("stopReply")}
-								title={t("stopReply")}
-								onClick={() => {
-									stop();
-									composer.current?.focus();
+					<div className={styles.dock}>
+						<SourcePicker key={thread.id} {...props} model={model} />
+						<div className={styles.inputRow}>
+							<textarea
+								key={thread.id}
+								ref={composer}
+								aria-label={t("questionLabel")}
+								placeholder={t("questionPlaceholder")}
+								rows={1}
+								maxLength={QUESTION_LIMIT}
+								value={thread.draft}
+								onChange={(event) => edit(event.currentTarget.value)}
+								onCompositionStart={() => {
+									isComposing.current = true;
 								}}
-							>
-								<StopCircleIcon aria-hidden="true" />
-							</button>
-						) : (
-							<button
-								type="submit"
-								className={styles.send}
-								aria-label={t("ask")}
-								title={t("askShortcut")}
-								disabled={!canAsk}
-							>
-								<ArrowUpwardIcon aria-hidden="true" />
-							</button>
-						)}
+								onCompositionEnd={() => {
+									isComposing.current = false;
+								}}
+								onBlur={() => {
+									isComposing.current = false;
+								}}
+								onKeyDown={(event) => {
+									if (event.key !== "Enter" || composing(event) || isComposing.current || event.shiftKey)
+										return;
+									event.preventDefault();
+									event.stopPropagation();
+									if (canAsk && !event.repeat) ask();
+								}}
+							/>
+							{busy ? (
+								<button
+									type="button"
+									className={`${styles.send} ${styles.stop}`}
+									aria-label={t("stopReply")}
+									title={t("stopReply")}
+									onClick={() => {
+										stop();
+										composer.current?.focus();
+									}}
+								>
+									<StopCircleIcon aria-hidden="true" />
+								</button>
+							) : (
+								<button
+									type="submit"
+									className={styles.send}
+									aria-label={t("ask")}
+									title={t("askShortcut")}
+									disabled={!canAsk}
+								>
+									<ArrowUpwardIcon aria-hidden="true" />
+								</button>
+							)}
+						</div>
 					</div>
 					<div className={styles.meta}>
-						<span className={styles.ellipsis} title={model}>
-							{model}
-						</span>
 						<span className={styles.ellipsis}>{t("temporary")}</span>
 						<span className={styles.privacy} title={t("privacyHint")}>
 							{t("noTools")}

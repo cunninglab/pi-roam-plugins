@@ -22,7 +22,7 @@ import {
 	type TaskRuntime,
 } from "@earendil-works/pi-roam/v1/worker";
 import { HarnessPlugins, SessionHarness, SessionSettings } from "@earendil-works/pi-roam/v1/worker/harness";
-import { type Reply, Sidechat, SOURCE_LIMIT, type Source } from "./contract.ts";
+import { type Frame, type Reply, Sidechat, SOURCE_LIMIT, type Source } from "./contract.ts";
 import { infer } from "./inference.ts";
 import { sidechatPlugin } from "./plugin.ts";
 
@@ -60,16 +60,16 @@ export default defineFacet((host, facet) => {
 		({ conversation }, _principal, _admitted, self) => {
 			const harness = self.registry(SessionHarness);
 			const settings = self.registry(SessionSettings);
-			const reply = self.writable<Reply>({ status: "idle", text: "" });
+			const reply = self.writable<Frame>({ id: null, status: "idle", text: "" });
 			const shown = self.derive([reply], ([value]) => value);
 			const id = conversationId(conversation);
-			let active: AbortController | undefined;
+			let active: { id: string; controller: AbortController } | undefined;
 			let disposed = false;
 			self.open(
 				async () => null,
 				() => {
 					disposed = true;
-					active?.abort();
+					active?.controller.abort();
 				},
 			);
 			const open = async (context: Context) => {
@@ -81,17 +81,13 @@ export default defineFacet((host, facet) => {
 			};
 			const currentModel = async (found: Conversation, context: Context): Promise<ModelChoice | null> => {
 				const value = await until(settings, (entry) => entry !== undefined, context);
-				const agent = await found.agent(context);
 				if (!value?.known || value.ended) return null;
 				const own = value.conversations.get(conversation);
 				if (own?.archived) return null;
-				const choice =
-					own?.model ??
-					(agent.model
-						? { provider: agent.model.provider, model: agent.model.modelId, thinking: agent.thinkingLevel }
-						: conversation === value.main
-							? value.model
-							: null);
+				if (own?.model !== undefined) return own.model;
+				if (conversation === value.main) return value.model;
+				const { model, thinkingLevel } = await found.agent(context);
+				const choice = model ? { provider: model.provider, model: model.modelId, thinking: thinkingLevel } : null;
 				return isModelChoice(choice) ? choice : null;
 			};
 
@@ -99,20 +95,25 @@ export default defineFacet((host, facet) => {
 				reply: () => shown,
 				snapshot: async (_args, context) => {
 					const { found } = await open(context);
-					return { entries: await sources(found, context), model: await currentModel(found, context) };
+					const [entries, model] = await Promise.all([sources(found, context), currentModel(found, context)]);
+					return { entries, model };
 				},
 				ask: async (ask, context): Promise<Reply> => {
 					if (active) return { status: "failed", text: "" };
 					const controller = new AbortController();
-					active = controller;
+					active = { id: ask.id, controller };
 					const asking = withAbortSignal(
 						AbortSignal.any([controller.signal, AbortSignal.timeout(180000)]),
 						context,
 					);
 					const key = randomUUID();
 					let settled: Reply = { status: "failed", text: "" };
+					const interrupted = (): Reply => ({
+						status: controller.signal.aborted ? "stopped" : "failed",
+						text: settled.text || reply.value.text,
+					});
 					try {
-						reply.set({ status: "streaming", text: "" });
+						reply.set({ id: ask.id, status: "streaming", text: "" });
 						const { open: opened, found } = await open(asking);
 						pending.set(key, async (runtime, taskContext) => {
 							const running = withAbortSignal(asking.abortSignal ?? controller.signal, taskContext);
@@ -121,7 +122,9 @@ export default defineFacet((host, facet) => {
 								models: runtime.models,
 								currentModel: (ctx) => currentModel(found, ctx),
 								context: running,
-								progress: (value) => reply.set(value),
+								progress: (value) => {
+									if (!disposed && active?.controller === controller) reply.set({ id: ask.id, ...value });
+								},
 							});
 						});
 						const job = await opened.durable.commit(
@@ -135,28 +138,33 @@ export default defineFacet((host, facet) => {
 								}),
 							asking,
 						);
-						const receipt = await opened.durable.waitForTask(job, BACKGROUND_CONTEXT);
-						if (receipt.state.outcome.status !== "completed")
-							settled = { status: "failed", text: reply.value.text };
+						const receipt = await opened.durable.waitForTask(job, asking).catch(async (error: unknown) => {
+							if (asking.abortSignal?.aborted)
+								await opened.durable.abortTask(
+									job,
+									withAbortSignal(AbortSignal.timeout(5000), BACKGROUND_CONTEXT),
+								);
+							throw error;
+						});
+						if (receipt.state.outcome.status !== "completed") settled = interrupted();
 					} catch {
-						settled = { status: "failed", text: reply.value.text };
+						settled = interrupted();
 					} finally {
 						pending.delete(key);
 						active = undefined;
 					}
-					if (asking.abortSignal?.aborted)
-						settled = { status: controller.signal.aborted ? "stopped" : "failed", text: reply.value.text };
+					if (asking.abortSignal?.aborted) settled = interrupted();
 					if (!disposed) {
 						try {
-							reply.set(settled);
+							reply.set({ id: ask.id, ...settled });
 						} catch {
 							/* The remote was sealed before its close ran. */
 						}
 					}
 					return settled;
 				},
-				stop: async () => {
-					active?.abort();
+				stop: async ({ id }) => {
+					if (active?.id === id) active.controller.abort();
 					return null;
 				},
 			};

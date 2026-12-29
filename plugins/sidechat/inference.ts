@@ -24,8 +24,17 @@ export async function infer({
 	const stream = withCancel(context);
 	let text = "";
 	let nextPaint = 0;
+	let trailing: ReturnType<typeof setTimeout> | undefined;
+	function publish() {
+		trailing = undefined;
+		if (stream.context.abortSignal?.aborted) return;
+		nextPaint = performance.now() + 40;
+		progress({ status: "streaming", text });
+	}
 	const matches = (model: Ask["model"] | null) =>
-		model?.provider === ask.model.provider && model.model === ask.model.model;
+		model?.provider === ask.model.provider &&
+		model.model === ask.model.model &&
+		model.thinking === ask.model.thinking;
 	try {
 		const choice = await awaitWithContext(currentModel(context), context);
 		context.abortSignal?.throwIfAborted();
@@ -86,16 +95,17 @@ export async function infer({
 				const remaining = ANSWER_LIMIT - text.length;
 				text += event.delta.slice(0, remaining);
 				if (event.delta.length > remaining) return { status: "limit", text };
-				const now = performance.now();
-				if (now >= nextPaint) {
-					progress({ status: "streaming", text });
-					nextPaint = now + 40;
+				if (!trailing) {
+					const wait = nextPaint - performance.now();
+					if (wait <= 0) publish();
+					else trailing = setTimeout(publish, wait);
 				}
 			}
 		}
 	} catch {
 		return { status: context.abortSignal?.aborted ? "stopped" : "failed", text };
 	} finally {
+		clearTimeout(trailing);
 		stream.cancel();
 	}
 }
