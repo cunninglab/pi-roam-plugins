@@ -1,0 +1,22 @@
+name: Verify plugins
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26.15.1
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run check
+      - run: node --test tooling/*.test.mjs
+      - run: npm run build
+      - name: Run plugin tests and exercise the release archives on a fresh Pi
+        run: CHROMIUM_BIN="$(command -v google-chrome)" npm run verify
