@@ -1,6 +1,6 @@
 {
 	"name": "pi-roam-focus",
-	"version": "0.2.3",
+	"version": "0.3.0",
 	"description": "Choose what the next request sees and track conversation usage with Bash and Code Mode.",
 	"keywords": [
 		"pi-roam-plugin"

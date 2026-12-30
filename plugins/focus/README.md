@@ -9,10 +9,10 @@ Focus lets a Pi Roam model choose what to carry into its next request. It keeps 
 在运行 Pi Roam 1.12.0 的机器上操作。只使用可信的单插件归档。先核对来源和 SHA-256，再从归档所在目录执行。多个 Pi 共存时，请给安装、列表、开关和移除命令指定同一个 `--pi <name>`。
 
 ```sh
-dir="$HOME/pi-roam-addons/focus-0.2.3"
+dir="$HOME/pi-roam-addons/focus-0.3.0"
 mkdir -p "$HOME/pi-roam-addons"
 mkdir "$dir" &&
-  tar -xzf pi-roam-focus-0.2.3.tgz --strip-components=1 -C "$dir" &&
+  tar -xzf pi-roam-focus-0.3.0.tgz --strip-components=1 -C "$dir" &&
   pi-roam plugin check "$dir" &&
   pi-roam plugin install "$dir"
 pi-roam plugin list
@@ -20,7 +20,7 @@ pi-roam plugin list
 
 确认 `cunninglab.focus` 已开启。保留解压目录，无须安装 npm 依赖。插件只提供 worker，不增加页面、服务、模型或任务队列。它影响加载该扩展的会话，包括采用相同扩展的子会话。直接依赖内置 `pi.harness`、`pi.tools`、`pi.context`。在有工作目录的会话中使用。宿主未授权的工具不会出现，可能少于两个。
 
-从 0.1.0、0.2.0、0.2.1 或 0.2.2 升级时，先结束进行中的任务，移除旧目录的注册，再按上面步骤安装新目录。保留旧目录以便回退。不需要迁移数据库。旧版字符串交接仍可用；`// @focus` 脚本中的变量名 `ctx` 现在由 Focus 提供。
+从 0.1.0、0.2.0、0.2.1、0.2.2 或 0.2.3 升级时，先结束进行中的任务，移除旧目录的注册，再按上面步骤安装新目录。保留旧目录以便回退。不需要迁移数据库。旧版字符串交接仍可用；`// @focus` 脚本中的变量名 `ctx` 现在由 Focus 提供。
 
 **子代理与缓存兼容性**
 
@@ -145,7 +145,7 @@ printf 'dir=%s pid=%s\n' "$d" "$!"
 
 ## 关闭与恢复
 
-`pi-roam plugin off cunninglab.focus` 恢复原生工具选择，`pi-roam plugin on cunninglab.focus` 重新启用。也可仅在 Context tools 中关闭 handoff，使模型不能用 Focus 切换上下文。卸载用 `pi-roam plugin remove "$HOME/pi-roam-addons/focus-0.2.3"`。切换前结束当前回合，确认后台任务状态。
+`pi-roam plugin off cunninglab.focus` 恢复原生工具选择，`pi-roam plugin on cunninglab.focus` 重新启用。也可仅在 Context tools 中关闭 handoff，使模型不能用 Focus 切换上下文。卸载用 `pi-roam plugin remove "$HOME/pi-roam-addons/focus-0.3.0"`。切换前结束当前回合，确认后台任务状态。
 
 关闭插件不回退已提交的上下文，不清空原生历史、用量、文件或进程。若遗漏重要信息，请查看原始会话，明确重新提供内容，或让模型用获授权的历史读取、`load` 和日志重建需要的部分。
 

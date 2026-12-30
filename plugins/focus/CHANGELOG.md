@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## [0.3.0]
 
-- Keep main conversations limited to direct Bash and Code Mode while honoring explicit subagent `spawn({ tools })` allowlists and passing through structured `reply` on schema subagents. Direct `handoff` remains hidden and blocked across all conversations.
+- Keep main conversations limited to direct Bash and Code Mode while honoring explicit subagent `spawn({ tools })` allowlists and passing through structured `reply` on schema subagents. Direct `handoff` remains hidden and blocked across all conversations. No new permissions or storage migrations.
 
 ## [0.2.3]
 
