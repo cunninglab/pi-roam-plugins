@@ -1,0 +1,8 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "cunninglab.focus",
+	"version": "0.2.3",
+	"title": "Focus",
+	"description": "Choose what the next request sees and track conversation usage with Bash and Code Mode.",
+	"requires": ["pi.harness", "pi.tools", "pi.context"]
+}

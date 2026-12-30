@@ -1,0 +1,35 @@
+{
+	"name": "pi-roam-focus",
+	"version": "0.2.3",
+	"description": "Choose what the next request sees and track conversation usage with Bash and Code Mode.",
+	"keywords": [
+		"pi-roam-plugin"
+	],
+	"license": "MIT",
+	"type": "module",
+	"engines": {
+		"node": ">=26.15.1"
+	},
+	"peerDependencies": {
+		"@earendil-works/pi-roam": "1.12.0"
+	},
+	"devDependencies": {
+		"@earendil-works/pi-roam": "1.12.0",
+		"@biomejs/biome": "2.3.5",
+		"@types/node": "22.19.19",
+		"typescript": "7.1.1-rc"
+	},
+	"scripts": {
+		"format": "biome check --write .",
+		"check": "tsc -p . && biome check --error-on-warnings . && pi-roam plugin check .",
+		"test": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=90000 --test-concurrency=1 --test-force-exit \"test/*.test.ts\""
+	},
+	"files": [
+		"*.ts",
+		"plugin.json",
+		"tsconfig.json",
+		"CHANGELOG.md",
+		"docs/evidence.md",
+		"LICENSE"
+	]
+}
