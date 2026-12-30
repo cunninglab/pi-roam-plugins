@@ -18,7 +18,11 @@ export const SOURCE_LIMIT = 12000;
 export const QUESTION_LIMIT = 6000;
 export const ANSWER_LIMIT = 24000;
 export const HISTORY_LIMIT = 8;
-const Source = obj({ index: int({ min: 1 }), role: oneOf("user", "assistant"), text: str({ max: SOURCE_LIMIT }) });
+const Source = obj({
+	index: int({ min: 1 }),
+	role: oneOf("user", "assistant", "toolResult"),
+	text: str({ max: SOURCE_LIMIT }),
+});
 export type Source = Static<typeof Source>;
 const Snapshot = obj({ model: union([ModelChoice, nul()]), entries: arr(Source, { max: 24 }) });
 export type Snapshot = Static<typeof Snapshot>;
@@ -42,7 +46,7 @@ const Frame = obj({ id: union([RunId, nul()]), ...replyFields });
 export type Frame = Static<typeof Frame>;
 export type Reply = Static<typeof Reply>;
 export const Sidechat = sidechatPlugin.remote("thread", {
-	version: 2,
+	version: 3,
 	params: { session: SessionId, conversation: ConversationKey, thread: str({ min: 1, max: 64 }) },
 	hostAddress: ({ session }) => Session({ session }),
 	admission: obj({}),

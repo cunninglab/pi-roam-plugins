@@ -1,6 +1,6 @@
 import { BACKGROUND_CONTEXT, uuidv7, withCancel } from "@earendil-works/pi-roam/v1";
 import { ConversationChoice } from "@earendil-works/pi-roam/v1/sessions";
-import { plugin, useHeld, useHeldEach, usePageSlot } from "@earendil-works/pi-roam/v1/web";
+import { plugin, useHeld, useHeldEach, useMessages, usePageSlot } from "@earendil-works/pi-roam/v1/web";
 import {
 	type ComposerButtonProps,
 	type SessionPartProps,
@@ -8,6 +8,7 @@ import {
 } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { HISTORY_LIMIT, type Reply, Sidechat, type Snapshot, SOURCE_LIMIT } from "./contract.ts";
+import { messages, roleLabel } from "./messages.ts";
 import type { PanelProps, Thread } from "./panel.ts";
 import { Panel } from "./view.tsx";
 
@@ -23,10 +24,14 @@ function blank(text = ""): Branch {
 		snapshot: "loading",
 	};
 }
-function recent(snapshot: Snapshot): Pick<Thread, "source" | "label"> {
+function recent(
+	snapshot: Snapshot,
+	translate: (key: ReturnType<typeof roleLabel>) => string,
+): Pick<Thread, "source" | "label"> {
 	const parts: string[] = [];
 	for (const entry of snapshot.entries.slice(-6).reverse()) {
-		const part = `${entry.role === "user" ? "User" : "Assistant"}: ${entry.text}`;
+		const label = translate(roleLabel(entry.role));
+		const part = `${label}: ${entry.text}`;
 		if (parts.length && [part, ...parts].join("\n\n").length > SOURCE_LIMIT) break;
 		parts.unshift(part.slice(0, SOURCE_LIMIT));
 	}
@@ -49,7 +54,7 @@ function finish(thread: Branch, id: string, reply: Reply): Branch {
 			kind: "error",
 			id,
 			question,
-			text: reply.status === "changed" ? "" : reply.text || thread.run.text,
+			text: reply.status === "changed" ? "" : reply.text,
 			status: status === "idle" || status === "streaming" || status === "done" ? "failed" : status,
 		},
 	};
@@ -65,6 +70,7 @@ export function Notebook({
 	part,
 }: SessionPartProps & { binding: Binding | undefined; part: string }) {
 	const open = useOpenConversation();
+	const { t: translate } = useMessages(messages);
 	const [saved, save] = usePageSlot(notes, part);
 	const [initial] = useState(() => {
 		const first = blank();
@@ -88,7 +94,7 @@ export function Notebook({
 		for (const hold of holds) {
 			if (hold.kind !== "ready") continue;
 			const { id, text } = hold.held.data.reply;
-			if (id && text) progress.set(id, text);
+			if (id) progress.set(id, text);
 		}
 		if (!progress.size) return;
 		save((old) => {
@@ -97,7 +103,7 @@ export function Notebook({
 			const next = old.threads.map((item) => {
 				if (item.run.kind !== "asking") return item;
 				const text = progress.get(item.run.id);
-				if (!text || item.run.text === text) return item;
+				if (text === undefined || item.run.text === text) return item;
 				changed = true;
 				return { ...item, run: { ...item.run, text } };
 			});
@@ -140,14 +146,14 @@ export function Notebook({
 		void send.snapshot({}, context).then(
 			(snapshot) => {
 				if (!context.abortSignal?.aborted)
-					update(active, (t) => ({ ...t, snapshot, ...(t.label ? {} : recent(snapshot)) }));
+					update(active, (t) => ({ ...t, snapshot, ...(t.label ? {} : recent(snapshot, translate)) }));
 			},
 			() => {
 				if (!context.abortSignal?.aborted) update(active, (t) => ({ ...t, snapshot: "offline" }));
 			},
 		);
 		return () => cancel();
-	}, [active, loading, send, update]);
+	}, [active, loading, send, translate, update]);
 	async function ask() {
 		const question = thread.draft.trim();
 		const info = thread.snapshot;
@@ -195,6 +201,7 @@ export function Notebook({
 	const locked = thread.turns.length > 0 || thread.run.kind === "asking";
 	return (
 		<Panel
+			where={{ workspace: session, session, conversation }}
 			thread={thread}
 			modelHint={choice.kind === "ready" ? choice.held.data.model?.model : undefined}
 			threads={threads}

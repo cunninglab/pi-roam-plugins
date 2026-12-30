@@ -60,12 +60,15 @@ export default defineFacet((_host, self) => {
 						if (transcript.includes(STOP_QUESTION)) {
 							return pausedReply(options?.signal);
 						}
+						const tools = input.messages.flatMap((m) =>
+							m.role === "system" ? (m.toolsAdded ?? []).map((tool) => tool.name) : [],
+						);
 						const answer = prompt.includes(OVERFLOW)
 							? "x".repeat(24001)
 							: prompt.includes(EMPTY)
 								? ""
 								: transcript.includes(SIDE_QUESTION)
-									? input.messages.some((m) => m.role === "system" && (m.toolsAdded?.length ?? 0) > 0)
+									? tools.length && tools.join(",") !== "read,list_files,grep_text"
 										? "Unexpected tool definitions"
 										: transcript.includes(MAIN_ANSWER)
 											? SIDE_ANSWER
