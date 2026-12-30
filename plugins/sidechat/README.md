@@ -8,22 +8,22 @@ This is a third-party plugin for the **Coding app** in Pi Roam, not a Pi termina
 
 ## Install a release archive · 安装
 
-Use a trusted copy of `pi-roam-sidechat-0.1.0.tgz`. Plugins run code on your Pi. Review the source and compare the archive with the publisher’s checksum before installing. No npm listing is required.
+Use a trusted copy of `pi-roam-sidechat-0.2.0.tgz`. Plugins run code on your Pi. Review the source and compare the archive with the publisher’s checksum before installing. No npm listing is required.
 
 在运行 Pi Roam 的机器上，从压缩包所在目录执行以下命令。安装后请保留解压目录。请勿在此目录运行 `npm install`。如有多个 Pi，请为安装和卸载命令指定同一个 `--pi <name>`。
 
 ```sh
-dir="$HOME/pi-roam-addons/sidechat-0.1.0"
+dir="$HOME/pi-roam-addons/sidechat-0.2.0"
 mkdir -p "$HOME/pi-roam-addons"
 mkdir "$dir" &&
-  tar -xzf pi-roam-sidechat-0.1.0.tgz --strip-components=1 -C "$dir" &&
+  tar -xzf pi-roam-sidechat-0.2.0.tgz --strip-components=1 -C "$dir" &&
   pi-roam plugin check "$dir" &&
   pi-roam plugin install "$dir"
 ```
 
 Run this on the machine hosting a running Pi. Confirm the folder when prompted. Keep that directory in place. For a named Pi, append `--pi <name>` to install, list and remove. Confirm that `pi-roam plugin list` shows `cunninglab.sidechat` as **on**. Open a session in Coding and look for **btw** beside Send.
 
-**Remove:** `pi-roam plugin remove "$HOME/pi-roam-addons/sidechat-0.1.0"`. To upgrade, copy any replies you need, remove the old source, then install the new archive in a separate versioned folder. To roll back, remove the new source and install the previous folder again. Removing a plugin does not delete Roam's task records or provider logs.
+**Remove:** `pi-roam plugin remove "$HOME/pi-roam-addons/sidechat-0.2.0"`. To upgrade, copy any replies you need, remove the old source, then install the new archive in a separate versioned folder. To roll back, remove the new source and install the previous folder again. Removing a plugin does not delete Roam's task records or provider logs.
 
 ## Ask and bring back an answer
 
