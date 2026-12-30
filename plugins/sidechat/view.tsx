@@ -11,9 +11,10 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { HISTORY_LIMIT, QUESTION_LIMIT } from "./contract.ts";
-import { messages } from "./messages.ts";
+import { messages, roleLabel } from "./messages.ts";
 import type { PanelProps, Thread } from "./panel.ts";
 import { ReplyCard, useReplySelection } from "./reply.tsx";
+import { Question } from "./suggestions.tsx";
 import styles from "./view.module.css";
 
 function Branch({ size = 22 }: { size?: number }) {
@@ -52,7 +53,7 @@ function SourcePicker({
 		if (!label) return t("mainConversation");
 		if (typeof label === "string") return t(label);
 		if ("recent" in label) return t("recent", label.recent);
-		return t("sourceMessage", label.role === "user" ? t("person") : t("assistant"), label.index);
+		return t("sourceMessage", t(roleLabel(label.role)), label.index);
 	}
 	return (
 		<details className={styles.source}>
@@ -96,7 +97,7 @@ function SourcePicker({
 								<option key={entry.index} value={entry.index}>
 									{t(
 										"sourceOption",
-										entry.role === "user" ? t("person") : t("assistant"),
+										t(roleLabel(entry.role)),
 										entry.text.replace(/\s+/g, " ").trim().slice(0, 64),
 									)}
 								</option>
@@ -362,19 +363,23 @@ export function Panel(props: PanelProps) {
 										<div className={styles.question} dir="auto">
 											{row.question}
 										</div>
-										{(writing || text) && (
-											<ReplyCard
-												id={replyId}
-												selected={selected?.id === replyId ? selected.text : ""}
-												text={text}
-												writing={writing}
-												fork={saved ? () => props.fork(index) : undefined}
-												canInsert={canInsert}
-												insert={insert}
-											/>
-										)}
-										{!saved && row.kind === "error" && (
-											<output className={styles.runNote}>{t(row.status)}</output>
+										{!saved && row.kind === "error" ? (
+											<output className={styles.runNote}>
+												{text && <span dir="auto">{text} </span>}
+												{t(row.status)}
+											</output>
+										) : (
+											(writing || text) && (
+												<ReplyCard
+													id={replyId}
+													selected={selected?.id === replyId ? selected.text : ""}
+													text={text}
+													writing={writing}
+													fork={saved ? () => props.fork(index) : undefined}
+													canInsert={canInsert}
+													insert={insert}
+												/>
+											)
 										)}
 									</div>
 								);
@@ -392,7 +397,10 @@ export function Panel(props: PanelProps) {
 					<div className={styles.dock}>
 						<SourcePicker key={thread.id} {...props} model={model} />
 						<div className={styles.inputRow}>
-							<textarea
+							<Question
+								where={props.where}
+								composing={isComposing}
+								edit={edit}
 								key={thread.id}
 								ref={composer}
 								aria-label={t("questionLabel")}
@@ -400,7 +408,6 @@ export function Panel(props: PanelProps) {
 								rows={1}
 								maxLength={QUESTION_LIMIT}
 								value={thread.draft}
-								onChange={(event) => edit(event.currentTarget.value)}
 								onCompositionStart={() => {
 									isComposing.current = true;
 								}}
@@ -447,7 +454,7 @@ export function Panel(props: PanelProps) {
 					<div className={styles.meta}>
 						<span className={styles.ellipsis}>{t("temporary")}</span>
 						<span className={styles.privacy} title={t("privacyHint")}>
-							{t("noTools")}
+							{t("readOnly")}
 						</span>
 					</div>
 				</form>

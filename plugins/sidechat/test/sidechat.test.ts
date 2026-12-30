@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "node:test";
@@ -29,6 +29,17 @@ it("keeps the main draft and inserts only on request in the Coding app", async (
 	const folder = await mkdtemp(join(tmpdir(), "sidechat-page-"));
 	try {
 		const { server, browser: b } = page;
+		await mkdir(join(folder, ".pi/skills/review"), { recursive: true });
+		await mkdir(join(folder, ".pi/prompts"), { recursive: true });
+		await writeFile(
+			join(folder, ".pi/skills/review/SKILL.md"),
+			"---\nname: review\ndescription: Inspect a change\n---\nReview this.",
+		);
+		await writeFile(
+			join(folder, ".pi/prompts/compare.md"),
+			"---\ndescription: Compare two things\n---\nCompare $1 with $2",
+		);
+		await writeFile(join(folder, ".pi/prompts/compact.md"), "Reserved template");
 		const shots = process.env.SIDECHAT_SHOTS;
 		if (shots) await mkdir(shots, { recursive: true });
 		const capture = (name: string) => (shots ? b.screenshot(join(shots, `${name}.png`)) : undefined);
@@ -81,7 +92,46 @@ it("keeps the main draft and inserts only on request in the Coding app", async (
 		const question = `${panel} textarea`;
 		const text = (selector: string) => b.evaluate<string>(`document.querySelector('${selector}').innerText`);
 		const elapsed = await openByKeyboard(b, question);
-		await b.type(question, "What about writes during migration?");
+		const box = `document.querySelector('${question}')`;
+		const popup = `document.querySelector('${panel} [role="listbox"]')`;
+		const replace = async (text: string) => {
+			await b.evaluate(`${box}.select()`);
+			await b.call("Input.insertText", { text });
+		};
+		await replace("/");
+		await b.wait(`${popup}?.innerText.includes('/compare') && ${popup}.innerText.includes('/skill:review')`);
+		assert.equal(await b.evaluate(`${popup}.innerText.includes('/compact')`), false);
+		await b.evaluate(`${box}.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true}))`);
+		await b.evaluate(`${box}.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))`);
+		assert.equal(await b.evaluate(`${box}.value`), "/");
+		await b.evaluate(`${box}.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true}))`);
+		const key = async (key: string, windowsVirtualKeyCode: number) => {
+			for (const type of ["keyDown", "keyUp"])
+				await b.call("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode });
+		};
+		await key("ArrowDown", 40);
+		await b.wait(`${popup}?.querySelector('[aria-selected=true]').innerText.includes('/skill:review')`);
+		await key("ArrowUp", 38);
+		await b.wait(`${popup}?.querySelector('[aria-selected=true]').innerText.includes('/compare')`);
+		await b.escape();
+		await b.wait(`!${popup} && document.activeElement === ${box}`);
+		await replace("/rev");
+		await b.wait(`${popup}?.innerText.includes('/skill:review')`);
+		await b.enter();
+		await b.wait(`${box}.value === '/skill:review ' && !${popup}`);
+		await replace("/com");
+		await b.wait(`${popup}?.innerText.includes('Compare two things')`);
+		await key("Tab", 9);
+		await b.wait(`${box}.value === '/compare ' && !${popup}`);
+		await replace("$");
+		await b.wait(`${popup}?.innerText.includes('$review')`);
+		await b.enter();
+		await b.wait(`${box}.value === '$review ' && !${popup}`);
+		await replace("Check (@");
+		await b.wait(`${popup}?.innerText.includes('@review')`);
+		await b.click(`${panel} [role="option"]`);
+		await b.wait(`${box}.value === 'Check (@review ' && !${popup}`);
+		await replace("What about writes during migration?");
 		await b.wait(
 			`document.querySelector('${panel} [aria-label="Ask"]:not(:disabled)') || document.querySelector('${panel}').innerText.includes('Offline')`,
 		);
@@ -202,6 +252,13 @@ it("keeps the main draft and inserts only on request in the Coding app", async (
 		await b.wait(`document.querySelector('${insert}')`);
 		await b.click(`${panel} [role="tab"]:nth-child(2)`);
 		assert.equal(await b.evaluate(`document.querySelector('${question}').value`), "A second draft");
+		await replace("/compact now");
+		await b.enter();
+		await b.wait(`document.querySelector('${panel}').innerText.includes('Run /compact in the main conversation.')`);
+		assert.equal(
+			await b.evaluate(`document.querySelectorAll('${insert}, ${panel} [aria-label="Copy reply"]').length`),
+			0,
+		);
 		await b.call("Page.addScriptToEvaluateOnNewDocument", {
 			source: `Object.defineProperty(navigator,'languages',{value:['zh-CN']})`,
 		});

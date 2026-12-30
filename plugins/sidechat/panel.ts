@@ -1,3 +1,4 @@
+import type { MentionWhere } from "@earendil-works/pi-roam/v1/mentions";
 import type { Exchange, Reply, Snapshot, Source } from "./contract.ts";
 export type Thread = {
 	id: string;
@@ -18,6 +19,7 @@ export type Thread = {
 		  };
 };
 export type PanelProps = {
+	where: MentionWhere;
 	thread: Thread;
 	threads: Thread[];
 	snapshot: Snapshot | "loading" | "offline";

@@ -37,15 +37,31 @@ Scroll up or select text to pause following the reply. Scroll to the end to foll
 
 模型名称在输入框上方。你可以先打字，等来源和模型确认后再提问。向上滚动或选中文字时，回复不会自动跟到末尾。切换分支后再回来，可以继续读。停止或失败后请检查草稿，插件不会自动重试。
 
+## Skills and prompt templates · 技能和提示词模板
+
+Start a question with `/` to list native prompt templates and skills. Choosing a template inserts `/compare `; choosing a skill inserts `/skill:review `, even if a template or main command has the same name. Main-only commands are excluded from template suggestions. `/compare old new` fills a matching template with its arguments. If there's no matching template, Sidechat looks for a skill of that name. Use `$review` or `/skill:review` to request a skill explicitly, or write `Check this with @review` to include one inline. Unknown slash commands and unknown `@words` stay plain text. Missing explicit skills and main-only commands such as `/compact` show an error without calling the model.
+
+Amounts such as `$100` and environment variables such as `$HOME` stay literal. Use `/skill:HOME` to request that skill. If expansion exceeds 64,000 UTF-16 units, Sidechat marks truncated content and keeps your question or template arguments. Blank template results fail without calling the model.
+
+Use ↑/↓ to highlight a suggestion, then Tab, Enter or a click to insert it. Escape dismisses the list first. Add arguments after the space and press Enter to ask.
+
+Pi Roam controls discovery and access through **Skills** and **Prompt templates** settings. Skills come from `~/.config/pi/skills`, `~/.agents/skills`, `.pi/skills` and `.agents/skills`; templates come from `~/.config/pi/prompts` and `.pi/prompts`. Expansion applies only to the current reply. Skills cannot grant Sidechat permission to run commands, write files or start subagents.
+
 ## What leaves the page · 数据范围
 
-Opening the pane requests a snapshot from your session worker, not a model answer. The worker looks through at most 192 recent records for up to 24 committed human and assistant texts. It skips tool records, reasoning, attachment data and expanded mentions. The default uses up to six recent texts. Explicit selections use the highlighted transcript text instead, so inspect the preview for sensitive information.
+Opening the pane requests a snapshot from your session worker, not a model answer. The worker looks through at most 192 recent records for up to 24 committed user messages, assistant replies and tool results. Tool results include only text, stripped of control characters except newlines and capped at 4,000 characters each. The snapshot skips reasoning, attachment data and expanded mentions. The default uses up to six recent texts. Explicit selections use the highlighted transcript text instead, so inspect the preview for sensitive information.
 
-On **Ask**, the worker sends the frozen source (up to 12,000 characters), question (6,000) and up to eight previous exchanges (first 1,200 characters per question and 2,400 per answer) to the session’s configured provider. Limits count UTF-16 units. Replies are capped at 4,096 output tokens or 24,000 characters. Sidechat supplies no tools. It does not read the unsent main draft. Each request can cost money, even if you stop it. Provider retention and host logging policies still apply.
+On **Ask**, the worker sends the frozen source (up to 12,000 characters), question (6,000 typed, up to 64,000 after the worker includes skill and template text; history keeps the typed question) and up to eight previous exchanges (first 1,200 characters per question and 2,400 per answer) to the session’s configured provider. Limits count UTF-16 units. Each model turn is capped at 4,096 output tokens and 24,000 answer characters. It does not read the unsent main draft. Each request can cost money, even if you stop it. Provider retention and host logging policies still apply.
+
+When the session grants coding tools and enables `read`, the model can inspect the workspace even with **No source** selected. File contents, images and search results can go to the provider. Sidechat checks the grant before each turn and call. It never offers shell commands, edits or writes. Each question allows up to eight model turns and 16 tool calls:
+
+- `read` returns numbered text or an image using the session’s native read limits.
+- `list_files` lists up to 64 entries (8 KiB) recursively, excluding `.git` and `node_modules`.
+- `grep_text` searches for literal text in one file or the same bounded listing. It reads up to 128 KiB per file, skips data containing NUL and returns at most 50 matching lines or 8,192 characters. A missing match does not rule out a match beyond these limits.
 
 Sidechat keeps drafts and history in page memory, not a separate saved conversation. The download button saves the current thread, including its source and draft, to a local text file. Delete a thread to discard its in-page copy. Other branches keep their own copies. Reloading the page clears them all. Closing or remounting the pane may interrupt an active reply. The worker uses a background task with a random identifier, not question or answer text, as its durable input. It does not resume that request after a restart. Text you insert into the main draft follows Roam’s usual draft and conversation rules.
 
-点击提问后，来源、问题和最近最多八轮旁支问答会发给当前会话的模型提供商，可能产生费用。旁支没有工具，不读取主草稿。选区也可能包含敏感信息，请先检查。服务商和宿主各自的日志与留存策略仍然适用。
+点击提问后，来源、问题和最近最多八轮旁支问答会发给当前会话的模型提供商，可能产生费用。来源可包含工具结果。会话授权读取时，即使不选来源，模型也能查看工作区文件、图片和搜索结果。旁支不会修改文件或读取主草稿。选区也可能包含敏感信息，请先检查。服务商和宿主各自的日志与留存策略仍然适用。
 
 ## Build and test from source
 

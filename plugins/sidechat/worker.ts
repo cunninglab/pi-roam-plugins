@@ -11,6 +11,7 @@ import {
 	withAbortSignal,
 } from "@earendil-works/pi-roam/v1";
 import { conversationId, INPUT_ENTRY, inputAuthor, ModelChoice, saidParts } from "@earendil-works/pi-roam/v1/harness";
+import { CodingToolsKind } from "@earendil-works/pi-roam/v1/tools";
 import {
 	AssistantEntry,
 	admitBySessionAccess,
@@ -20,11 +21,15 @@ import {
 	defineTask,
 	type EntryRecord,
 	type TaskRuntime,
+	ToolResultEntry,
+	WorkerRuntime,
 } from "@earendil-works/pi-roam/v1/worker";
-import { HarnessPlugins, SessionHarness, SessionSettings } from "@earendil-works/pi-roam/v1/worker/harness";
+import { HarnessPlugins, HeldThings, SessionHarness, SessionSettings } from "@earendil-works/pi-roam/v1/worker/harness";
+import { expandQuestion } from "./commands.ts";
 import { type Frame, type Reply, Sidechat, SOURCE_LIMIT, type Source } from "./contract.ts";
 import { infer } from "./inference.ts";
 import { sidechatPlugin } from "./plugin.ts";
+import { readGrant } from "./tools.ts";
 
 type Phase = { phase: "infer" };
 type Job = (runtime: TaskRuntime<string, Phase, null, object>, context: Context) => Promise<void>;
@@ -60,6 +65,8 @@ export default defineFacet((host, facet) => {
 		({ conversation }, _principal, _admitted, self) => {
 			const harness = self.registry(SessionHarness);
 			const settings = self.registry(SessionSettings);
+			const holding = self.registry(HeldThings);
+			const worker = self.registry(WorkerRuntime);
 			const reply = self.writable<Frame>({ id: null, status: "idle", text: "" });
 			const shown = self.derive([reply], ([value]) => value);
 			const id = conversationId(conversation);
@@ -116,10 +123,28 @@ export default defineFacet((host, facet) => {
 						reply.set({ id: ask.id, status: "streaming", text: "" });
 						const { open: opened, found } = await open(asking);
 						pending.set(key, async (runtime, taskContext) => {
-							const running = withAbortSignal(asking.abortSignal ?? controller.signal, taskContext);
+							const running = withAbortSignal(
+								AbortSignal.any([asking.abortSignal ?? controller.signal, runtime.signal]),
+								taskContext,
+							);
+							const expanded = await expandQuestion(ask.question, conversation, context, running);
+							if ("error" in expanded || !expanded.prompt.trim()) {
+								settled = {
+									status: "failed",
+									text: "error" in expanded ? expanded.error : "The expanded prompt is empty.",
+								};
+								return;
+							}
 							settled = await infer({
 								ask,
-								models: runtime.models,
+								expandedPrompt: expanded.prompt,
+								runtime,
+								images: worker.value.images,
+								grant: () => readGrant(holding.value?.things.get(CodingToolsKind.name)?.at(-1)),
+								environment: async (ctx) => {
+									const location = await opened.location(conversation, ctx);
+									return location && opened.env(location, ctx);
+								},
 								currentModel: (ctx) => currentModel(found, ctx),
 								context: running,
 								progress: (value) => {
@@ -178,6 +203,20 @@ export default defineFacet((host, facet) => {
 });
 
 function sourceOf(entry: EntryRecord): Source | undefined {
+	if (ToolResultEntry.is(entry)) {
+		const text = (entry.model ?? [])
+			.flatMap((message) =>
+				message.role === "toolResult"
+					? message.content.flatMap((part) => (part.type === "text" ? [part.text] : []))
+					: [],
+			)
+			.join("\n")
+			.replace(/\r\n?/g, "\n")
+			.replace(/\t/g, " ")
+			.replace(/\p{Cc}/gu, (char) => (char === "\n" ? char : ""))
+			.slice(0, Math.min(SOURCE_LIMIT, 4000));
+		return text.trim() ? { index: entry.id, role: "toolResult", text } : undefined;
+	}
 	const person = entry.kind === INPUT_ENTRY && inputAuthor(entry)?.kind === "person";
 	if (!person && !AssistantEntry.is(entry)) return undefined;
 	const role = person ? "user" : "assistant";

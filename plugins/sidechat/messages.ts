@@ -1,4 +1,16 @@
+import type { Source } from "./contract.ts";
 import { sidechatPlugin } from "./plugin.ts";
+
+export function roleLabel(role: Source["role"]) {
+	switch (role) {
+		case "user":
+			return "person";
+		case "assistant":
+			return "assistant";
+		case "toolResult":
+			return "toolResult";
+	}
+}
 
 export const messages = sidechatPlugin.messages({
 	en: {
@@ -17,7 +29,8 @@ export const messages = sidechatPlugin.messages({
 		delete: "Delete",
 		threadReplies: "Thread replies",
 		emptyTitle: "What’s on your mind?",
-		emptyHint: "Ask here without interrupting the main task.",
+		emptyHint: "Ask without interrupting the main task. Type / for templates and skills, or $ or @ for skills.",
+		suggestions: "Skills and prompt templates",
 		historyLimit: (limit: number) => `Only the latest ${limit} exchanges go to the model.`,
 		loadingModel: "Loading model…",
 		loadingSource: "Loading…",
@@ -28,8 +41,8 @@ export const messages = sidechatPlugin.messages({
 		stopReply: "Stop reply",
 		ask: "Ask",
 		askShortcut: "Ask (Enter)",
-		privacyHint: "Only this thread and its chosen source go to the model. No tools run.",
-		noTools: "No tools",
+		privacyHint: "With permission, the model can inspect workspace files. Sidechat never modifies files.",
+		readOnly: "Read only",
 		thinking: "Thinking…",
 		copyReply: "Copy reply",
 		copy: "Copy",
@@ -59,6 +72,7 @@ export const messages = sidechatPlugin.messages({
 		noContext: "No context",
 		person: "User",
 		assistant: "Assistant",
+		toolResult: "Tool result",
 		sourceMessage: (role: string, index: number) => `${role} · message ${index}`,
 		sourceOption: (role: string, excerpt: string) => `${role} · ${excerpt}`,
 		refreshSource: "Refresh source",
@@ -87,7 +101,8 @@ export const messages = sidechatPlugin.messages({
 		delete: "删除",
 		threadReplies: "分支回复",
 		emptyTitle: "想顺便问点什么？",
-		emptyHint: "在这里提问，主任务照常进行。",
+		emptyHint: "在这里提问，主任务照常进行。输入 / 查找提示词模板和技能，或用 $、@ 查找技能。",
+		suggestions: "技能和提示词模板",
 		historyLimit: (limit: number) => `只向模型发送最近 ${limit} 轮问答。`,
 		loadingModel: "正在加载模型…",
 		loadingSource: "读取中…",
@@ -98,8 +113,8 @@ export const messages = sidechatPlugin.messages({
 		stopReply: "停止回复",
 		ask: "提问",
 		askShortcut: "提问（Enter）",
-		privacyHint: "只向模型发送当前分支及所选上下文。不运行工具。",
-		noTools: "不运行工具",
+		privacyHint: "获得授权后，模型可以查看工作区文件。旁支不会修改文件。",
+		readOnly: "只读",
 		thinking: "正在思考…",
 		copyReply: "复制回复",
 		copy: "复制",
@@ -129,6 +144,7 @@ export const messages = sidechatPlugin.messages({
 		noContext: "无上下文",
 		person: "用户",
 		assistant: "助手",
+		toolResult: "工具结果",
 		sourceMessage: (role: string, index: number) => `${role} · 第 ${index} 条消息`,
 		sourceOption: (role: string, excerpt: string) => `${role} · ${excerpt}`,
 		refreshSource: "刷新上下文",
